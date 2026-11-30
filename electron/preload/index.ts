@@ -59,6 +59,10 @@ const bridge: DashboardBridge = {
     ipcRenderer.invoke('dashboard:brain-capture', input) as ReturnType<
       DashboardBridge['captureToBrain']
     >,
+  createBrainProject: (name: string) =>
+    ipcRenderer.invoke('dashboard:brain-create-project', name) as ReturnType<
+      DashboardBridge['createBrainProject']
+    >,
   syncWeeklyTasksToBrain: (tasks: Task[], referenceDate?: string) =>
     ipcRenderer.invoke('dashboard:brain-sync-weekly', tasks, referenceDate) as ReturnType<
       DashboardBridge['syncWeeklyTasksToBrain']

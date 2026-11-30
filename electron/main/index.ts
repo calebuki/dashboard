@@ -25,6 +25,7 @@ import { noteImageFileFromUrl, noteImageScheme } from '../../src/lib/notes'
 import { normalizeDashboardState } from '../../src/lib/state'
 import {
   captureToBrain,
+  createBrainProject,
   getBrainStatus,
   openBrainNote,
   setBrainConfig,
@@ -296,6 +297,9 @@ function registerIpc(): void {
   )
   ipcMain.handle('dashboard:brain-capture', (_event, input: BrainCaptureInput) =>
     captureToBrain(app.getPath('userData'), input)
+  )
+  ipcMain.handle('dashboard:brain-create-project', (_event, name: string) =>
+    createBrainProject(app.getPath('userData'), name)
   )
   ipcMain.handle('dashboard:brain-sync-weekly', (_event, tasks: Task[], referenceDate?: string) =>
     syncWeeklyTasksToBrain(app.getPath('userData'), tasks, referenceDate)

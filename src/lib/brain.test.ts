@@ -5,8 +5,10 @@ import {
   classifyBrainCapture,
   completedTasksDigest,
   formatBrainMarkdown,
+  formatProjectOverviewMarkdown,
   isoWeekRange,
   mergeWeeklyLogContent,
+  sanitizeProjectName,
   slugifyTitle
 } from './brain'
 
@@ -103,6 +105,11 @@ describe('classifyBrainCapture', () => {
     expect(md).toContain('## Why I Saved This')
     expect(md).toContain('Good spacing')
     expect(slugifyTitle('Hello, Sapling! (v2) — Test')).toBe('hello-sapling-v2-test')
+    expect(sanitizeProjectName('  Sound Drop: v2?  ')).toBe('Sound-Drop-v2')
+    expect(sanitizeProjectName('...')).toBe('')
+    const overview = formatProjectOverviewMarkdown('Sound-Drop', new Date(2026, 10, 29))
+    expect(overview).toContain('# Sound-Drop')
+    expect(overview).toContain('projects: ["[[Sound-Drop]]"]')
   })
 })
 

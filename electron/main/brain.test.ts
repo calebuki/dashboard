@@ -10,6 +10,7 @@ vi.mock('electron', () => ({
 
 const {
   captureToBrain,
+  createBrainProject,
   getBrainStatus,
   resolveSafeVaultPath,
   setBrainConfig,
@@ -92,5 +93,28 @@ describe('electron brain vault integration', () => {
     expect(weeklyFile).toContain('- [x] Publish Dashboard Brain2 update _(2026-11-29)_')
 
     expect(() => resolveSafeVaultPath(vault, '../secrets.txt')).toThrow()
+  })
+
+  it('creates a new project folder with overview.md and updates 01_Projects/index.md', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'brain2-project-'))
+    const userData = join(root, 'userData')
+    const vault = join(root, 'Brain2')
+    await mkdir(join(vault, '01_Projects'), { recursive: true })
+    await setBrainConfig(userData, { vaultPath: vault, syncWeeklyTasks: true })
+
+    const created = await createBrainProject(userData, 'Sound Drop', new Date(2026, 10, 29))
+    expect(created.ok).toBe(true)
+    expect(created.created).toBe(true)
+    expect(created.project).toBe('Sound-Drop')
+    expect(created.status?.projects).toContain('Sound-Drop')
+
+    const overview = await readFile(join(vault, '01_Projects', 'Sound-Drop', 'overview.md'), 'utf8')
+    expect(overview).toContain('# Sound-Drop')
+
+    // Case-insensitive duplicate returns existing project without overwriting
+    const duplicate = await createBrainProject(userData, 'sound-drop', new Date(2026, 10, 29))
+    expect(duplicate.ok).toBe(true)
+    expect(duplicate.created).toBe(false)
+    expect(duplicate.project).toBe('Sound-Drop')
   })
 })

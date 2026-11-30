@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, FolderOpen, Plus, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, FolderOpen, Plus, RefreshCw, X } from 'lucide-react'
 import type { BrainCaptureInput, BrainSection, BrainVaultStatus } from '../types'
 import { classifyBrainCapture, extractUrls, isTwitterUrl } from '../lib/brain'
-import { Chip, Sheet, SheetHead } from './primitives'
+import { Chip, Collapse, Sheet, SheetHead } from './primitives'
 
 const sections: { value: BrainSection; label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -19,6 +19,7 @@ export function BrainSheet({
   prefill,
   onClose,
   onCapture,
+  onCreateProject,
   onPickVault,
   onSyncWeekly,
   onOpenNote
@@ -28,6 +29,7 @@ export function BrainSheet({
   prefill?: string
   onClose: () => void
   onCapture: (input: BrainCaptureInput) => Promise<boolean>
+  onCreateProject: (name: string) => Promise<string | null>
   onPickVault: () => Promise<void>
   onSyncWeekly: () => Promise<void>
   onOpenNote: (relativePath: string) => void
@@ -37,9 +39,13 @@ export function BrainSheet({
   const [whyOpen, setWhyOpen] = useState(false)
   const [section, setSection] = useState<BrainSection>('auto')
   const [project, setProject] = useState<string>('')
+  const [addingProject, setAddingProject] = useState(false)
+  const [newProjectName, setNewProjectName] = useState('')
+  const [creatingProject, setCreatingProject] = useState(false)
   const [saving, setSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const projectInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -48,9 +54,33 @@ export function BrainSheet({
     setWhyOpen(false)
     setSection('auto')
     setProject('')
+    setAddingProject(false)
+    setNewProjectName('')
     const id = window.setTimeout(() => inputRef.current?.focus(), 60)
     return () => clearTimeout(id)
   }, [open, prefill])
+
+  useEffect(() => {
+    if (!addingProject) return
+    const id = window.setTimeout(() => projectInputRef.current?.focus(), 40)
+    return () => clearTimeout(id)
+  }, [addingProject])
+
+  const submitNewProject = async () => {
+    const trimmed = newProjectName.trim()
+    if (!trimmed || creatingProject) return
+    setCreatingProject(true)
+    try {
+      const created = await onCreateProject(trimmed)
+      if (created) {
+        setProject(created)
+        setNewProjectName('')
+        setAddingProject(false)
+      }
+    } finally {
+      setCreatingProject(false)
+    }
+  }
 
   const projects = status?.projects ?? []
   const hasUrl = useMemo(() => extractUrls(text).length > 0, [text])
@@ -175,25 +205,74 @@ export function BrainSheet({
               </div>
             </section>
 
-            {projects.length > 0 && (
-              <section className="field-block">
-                <span className="field-label">Project</span>
-                <div className="chip-row">
-                  <Chip active={project === ''} onClick={() => setProject('')}>
-                    Auto
+            <section className="field-block">
+              <span className="field-label">Project</span>
+              <div className="chip-row">
+                <Chip active={project === ''} onClick={() => setProject('')}>
+                  Auto
+                </Chip>
+                {projects.map((name) => (
+                  <Chip
+                    key={name}
+                    active={project === name}
+                    onClick={() => setProject(project === name ? '' : name)}
+                  >
+                    {name}
                   </Chip>
-                  {projects.map((name) => (
-                    <Chip
-                      key={name}
-                      active={project === name}
-                      onClick={() => setProject(project === name ? '' : name)}
-                    >
-                      {name}
-                    </Chip>
-                  ))}
+                ))}
+                <Chip
+                  className="brain-add-project"
+                  active={addingProject}
+                  title="New project"
+                  onClick={() => setAddingProject((v) => !v)}
+                >
+                  <Plus size={14} /> New
+                </Chip>
+              </div>
+              <Collapse open={addingProject}>
+                <div className="brain-new-project">
+                  <input
+                    ref={projectInputRef}
+                    className="field-input"
+                    value={newProjectName}
+                    onChange={(event) => setNewProjectName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        void submitNewProject()
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        setAddingProject(false)
+                        setNewProjectName('')
+                      }
+                    }}
+                    placeholder="Project name"
+                    aria-label="New project name"
+                  />
+                  <button
+                    type="button"
+                    className="soft-button sm"
+                    disabled={!newProjectName.trim() || creatingProject}
+                    onClick={() => void submitNewProject()}
+                  >
+                    {creatingProject ? 'Adding' : 'Add'}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button subtle"
+                    aria-label="Cancel new project"
+                    onClick={() => {
+                      setAddingProject(false)
+                      setNewProjectName('')
+                    }}
+                  >
+                    <X size={15} />
+                  </button>
                 </div>
-              </section>
-            )}
+              </Collapse>
+            </section>
 
             {status.recentCaptures.length > 0 && (
               <section className="field-block brain-recent">

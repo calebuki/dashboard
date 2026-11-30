@@ -6,6 +6,7 @@ import type {
   BrainCaptureRecord,
   BrainCaptureResult,
   BrainConfig,
+  BrainCreateProjectResult,
   BrainTargetSection,
   BrainVaultStatus,
   BrainWeeklySyncResult,
@@ -15,8 +16,10 @@ import {
   buildWeeklyTasksSection,
   classifyBrainCapture,
   formatBrainMarkdown,
+  formatProjectOverviewMarkdown,
   isoWeekRange,
   mergeWeeklyLogContent,
+  sanitizeProjectName,
   slugifyTitle
 } from '../../src/lib/brain'
 import { toDateKey } from '../../src/lib/date'
@@ -246,6 +249,61 @@ export async function captureToBrain(
   }
   await appendCaptureLog(config.vaultPath, record)
   return { ok: true, record }
+}
+
+export async function createBrainProject(
+  userDataPath: string,
+  rawName: string,
+  now = new Date()
+): Promise<BrainCreateProjectResult> {
+  const projectName = sanitizeProjectName(rawName)
+  if (!projectName) {
+    return { ok: false, error: 'Enter a project name.' }
+  }
+
+  const config = await readBrainConfig(userDataPath)
+  if (!config.vaultPath || !(await exists(config.vaultPath))) {
+    return { ok: false, error: 'Brain2 vault folder was not found. Pick it in Settings.' }
+  }
+
+  const existingProjects = await discoverProjects(config.vaultPath)
+  const existing = existingProjects.find((p) => p.toLowerCase() === projectName.toLowerCase())
+  if (existing) {
+    return {
+      ok: true,
+      project: existing,
+      created: false,
+      status: await getBrainStatus(userDataPath)
+    }
+  }
+
+  const projectDirRel = `01_Projects/${projectName}`
+  const overviewRel = `${projectDirRel}/overview.md`
+  const projectDirAbs = resolveSafeVaultPath(config.vaultPath, projectDirRel)
+  const overviewAbs = resolveSafeVaultPath(config.vaultPath, overviewRel)
+  await mkdir(projectDirAbs, { recursive: true })
+  await writeFile(overviewAbs, formatProjectOverviewMarkdown(projectName, now), 'utf8')
+
+  const indexPath = join(config.vaultPath, '01_Projects', 'index.md')
+  if (await exists(indexPath)) {
+    try {
+      const indexContent = await readFile(indexPath, 'utf8')
+      const linkNeedle = `01_Projects/${projectName}/overview`
+      if (!indexContent.includes(linkNeedle)) {
+        const row = `| [[${linkNeedle}\\|${projectName}]] | New project idea | — | In Progress |`
+        await writeFile(indexPath, `${indexContent.trimEnd()}\n${row}\n`, 'utf8')
+      }
+    } catch (error) {
+      console.error('Could not update 01_Projects/index.md', error)
+    }
+  }
+
+  return {
+    ok: true,
+    project: projectName,
+    created: true,
+    status: await getBrainStatus(userDataPath)
+  }
 }
 
 export async function syncWeeklyTasksToBrain(

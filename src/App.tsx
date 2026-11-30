@@ -279,6 +279,18 @@ export default function App() {
     return true
   }
 
+  const createBrainProject = async (name: string): Promise<string | null> => {
+    const result = await window.dashboard.createBrainProject(name)
+    if (!result.ok || !result.project) {
+      showToast(result.error ?? 'Could not create project.')
+      return null
+    }
+    if (result.status) setBrainStatus(result.status)
+    else void window.dashboard.getBrainStatus().then(setBrainStatus)
+    showToast(result.created ? `Created project ${result.project}` : `Selected ${result.project}`)
+    return result.project
+  }
+
   const syncWeeklyTasks = async () => {
     if (!state) return
     const result = await window.dashboard.syncWeeklyTasksToBrain(state.tasks, today)
@@ -778,6 +790,7 @@ export default function App() {
           prefill={brainPrefill}
           onClose={() => setBrainOpen(false)}
           onCapture={captureToBrain}
+          onCreateProject={createBrainProject}
           onPickVault={pickBrainVault}
           onSyncWeekly={syncWeeklyTasks}
           onOpenNote={(relativePath) => void window.dashboard.openBrainNote(relativePath)}

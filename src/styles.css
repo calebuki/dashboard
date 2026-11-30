@@ -3664,6 +3664,22 @@ h1 {
 .brain-footer .ghost-button {
   margin-left: 0;
 }
+.brain-add-project {
+  border-style: dashed;
+}
+.brain-new-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.brain-new-project .field-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: 14px;
+  font-weight: 600;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,

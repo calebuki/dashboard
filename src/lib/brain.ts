@@ -93,6 +93,61 @@ export function slugifyTitle(input: string): string {
   return (ascii || 'capture').slice(0, 56).replace(/-+$/g, '') || 'capture'
 }
 
+/** Normalizes a new project name into a clean, Windows-safe folder name under `01_Projects/`. */
+export function sanitizeProjectName(input: string): string {
+  const cleaned = input
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[.\-]+|[.\-]+$/g, '')
+  return cleaned.slice(0, 48).replace(/[.\-]+$/g, '')
+}
+
+/** Formats a starter `01_Projects/<Project>/overview.md` matching `_meta/AGENTS.md`. */
+export function formatProjectOverviewMarkdown(projectName: string, now = new Date()): string {
+  const date = toDateKey(now)
+  const tag = projectName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')
+  return [
+    '---',
+    'type: project',
+    'status: in-progress',
+    'source: dashboard',
+    `projects: ["[[${projectName}]]"]`,
+    `tags: [project/${tag}]`,
+    'url: ""',
+    `created: ${date}`,
+    `updated: ${date}`,
+    '---',
+    '',
+    `# ${projectName}`,
+    '',
+    '- **Repo:**',
+    '- **Stack:**',
+    '',
+    '## What It Is',
+    '',
+    '## Current Focus (In Progress)',
+    '',
+    '- [ ] ',
+    '',
+    '## Next Up',
+    '',
+    '1. ',
+    '',
+    '## Future Backlog',
+    '',
+    '- ',
+    '',
+    '## Last Handoff',
+    '',
+    `- **Date:** ${date}`,
+    '- **Summary:** Created from Dashboard quick capture.',
+    '- **Exact Next Step:** ',
+    ''
+  ].join('\n')
+}
+
 export function extractUrls(text: string): string[] {
   return [...text.matchAll(/https?:\/\/[^\s)>\]"']+/gi)].map((m) => m[0].replace(/[.,;!?]+$/, ''))
 }

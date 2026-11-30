@@ -240,6 +240,14 @@ export interface BrainWeeklySyncResult {
   error?: string
 }
 
+export interface BrainCreateProjectResult {
+  ok: boolean
+  project?: string
+  created?: boolean
+  status?: BrainVaultStatus
+  error?: string
+}
+
 export interface DashboardBridge {
   platform: 'darwin' | 'win32' | 'linux'
   loadState: () => Promise<DashboardState | null>
@@ -262,6 +270,7 @@ export interface DashboardBridge {
   pickBrainVault: () => Promise<BrainVaultStatus>
   setBrainConfig: (patch: Partial<BrainConfig>) => Promise<BrainVaultStatus>
   captureToBrain: (input: BrainCaptureInput) => Promise<BrainCaptureResult>
+  createBrainProject: (name: string) => Promise<BrainCreateProjectResult>
   syncWeeklyTasksToBrain: (tasks: Task[], referenceDate?: string) => Promise<BrainWeeklySyncResult>
   openBrainNote: (relativePath: string) => Promise<boolean>
   minimize: () => void
