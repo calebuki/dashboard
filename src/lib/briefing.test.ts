@@ -7,6 +7,7 @@ import {
   parseProjectOverview,
   parseWeeklyLog,
   projectRouteColor,
+  splitSummaryLines,
   updateFrontmatterStatus
 } from './briefing'
 
@@ -176,5 +177,10 @@ describe('briefing vault parsers', () => {
     expect(normalizeGeneratedBriefing('Just a random error string', 'Gemini')).toBeNull()
     expect(projectRouteColor('Sapling')).toBe('var(--route-jade)')
     expect(projectRouteColor('CustomProject')).toMatch(/^var\(--route-/)
+    expect(splitSummaryLines('- First bullet\n- Second bullet')).toEqual(['First bullet', 'Second bullet'])
+    expect(splitSummaryLines('First sentence. Second sentence.')).toEqual([
+      'First sentence.',
+      'Second sentence.'
+    ])
   })
 })

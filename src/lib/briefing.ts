@@ -235,8 +235,9 @@ export function parseBriefingMarkdown(markdown: string): ParsedBriefingMarkdown 
   const summary = stripWikilinks(
     (sections['summary'] ?? '')
       .split(/\r?\n/)
-      .filter((line) => line.trim() && !line.trim().startsWith('#'))
-      .join(' ')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .join('\n')
   ).trim()
 
   const focusNext: BrainFocusItem[] = []
@@ -454,6 +455,25 @@ export function parseIdeaNote(
   }
 }
 
+/** Splits a briefing summary (markdown bullets or prose) into crisp scannable lines. */
+export function splitSummaryLines(summary: string): string[] {
+  const trimmed = summary.trim()
+  if (!trimmed) return []
+  const rawLines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+\.)\s+/, '').trim())
+    .filter(Boolean)
+
+  if (rawLines.length > 1) return rawLines
+
+  // Single paragraph: split on sentence boundaries so prose never renders as a wall of text.
+  const sentences = rawLines[0]
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9`])/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  return sentences.length > 0 ? sentences : rawLines
+}
+
 /** Builds the prompt sent to an LLM/CLI (or copied to clipboard) to generate `_meta/briefing.md`. */
 export function buildBriefingPrompt(context: {
   today: string
@@ -481,10 +501,10 @@ export function buildBriefingPrompt(context: {
     '# AI Briefing',
     '',
     '## Summary',
-    '1–2 direct, concise sentences on current momentum and highest-leverage focus across projects.',
+    '- 2 to 3 crisp, scannable bullets (max ~15 words each, no paragraph blocks)',
     '',
     '## Focus Next',
-    '- **[[Project]]** — Concrete next action | Short reason why now (3 to 5 items max)',
+    '- **[[Project]]** — Short concrete action | Brief 1-line reason why now (3 to 5 items max)',
     '',
     '## Recently Completed',
     '- **[[Project]]** — Major milestone or completed batch (YYYY-MM-DD) (3 to 6 items max)',

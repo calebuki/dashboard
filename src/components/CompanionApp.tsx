@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react'
 import { MotionConfig } from 'motion/react'
 import {
   Archive,
   ArrowLeftRight,
   ArrowUpRight,
+  ChevronDown,
   Copy,
   FolderOpen,
   Link2,
@@ -21,12 +30,84 @@ import type {
   CompanionWindowState,
   PromoteTaskInput
 } from '../types'
-import { projectRouteColor } from '../lib/briefing'
-import { Chip, EmptyNote, Segmented } from './primitives'
+import { projectRouteColor, splitSummaryLines } from '../lib/briefing'
+import { Chip, Collapse, EmptyNote, Segmented } from './primitives'
 import { Toast, type ToastMessage } from './Toast'
 import { cn } from '@/lib/utils'
 
 type IdeaFilter = 'all' | BrainIdeaProvenance
+type SectionKey = 'focus' | 'done' | 'ideas'
+type OpenSections = Record<SectionKey, boolean>
+
+const SECTIONS_STORAGE_KEY = 'dashboard.companion.sections'
+const DEFAULT_OPEN_SECTIONS: OpenSections = { focus: true, done: true, ideas: true }
+
+function readOpenSections(): OpenSections {
+  try {
+    const raw = localStorage.getItem(SECTIONS_STORAGE_KEY)
+    if (!raw) return DEFAULT_OPEN_SECTIONS
+    const parsed = JSON.parse(raw) as Partial<OpenSections>
+    return {
+      focus: parsed.focus ?? true,
+      done: parsed.done ?? true,
+      ideas: parsed.ideas ?? true
+    }
+  } catch {
+    return DEFAULT_OPEN_SECTIONS
+  }
+}
+
+/** Renders inline markdown (`code` and **bold**) cleanly without raw backticks. */
+function InlineText({ text }: { text: string }) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+  return (
+    <>
+      {parts.map((part, index) => {
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+          return (
+            <code key={index} className="inline-code">
+              {part.slice(1, -1)}
+            </code>
+          )
+        }
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return <strong key={index}>{part.slice(2, -2)}</strong>
+        }
+        return part
+      })}
+    </>
+  )
+}
+
+function SectionHead({
+  title,
+  count,
+  open,
+  onToggle,
+  right
+}: {
+  title: string
+  count: number
+  open: boolean
+  onToggle: () => void
+  right?: ReactNode
+}) {
+  return (
+    <div className="companion-section-head">
+      <button
+        type="button"
+        className="companion-section-toggle"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <ChevronDown size={16} className={cn('companion-chevron', !open && 'collapsed')} aria-hidden />
+        <h2>{title}</h2>
+        <span className="companion-count tabular">{count}</span>
+      </button>
+      {right}
+    </div>
+  )
+}
 
 const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)')
 
@@ -53,7 +134,20 @@ export function CompanionApp() {
   })
   const [projectFilter, setProjectFilter] = useState<string>('all')
   const [ideaFilter, setIdeaFilter] = useState<IdeaFilter>('all')
+  const [openSections, setOpenSections] = useState<OpenSections>(readOpenSections)
   const [refreshing, setRefreshing] = useState(false)
+
+  const toggleSection = useCallback((key: SectionKey) => {
+    setOpenSections((current) => {
+      const next = { ...current, [key]: !current[key] }
+      try {
+        localStorage.setItem(SECTIONS_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }, [])
   const [busyPath, setBusyPath] = useState<string | null>(null)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
@@ -193,6 +287,11 @@ export function CompanionApp() {
       setBusyPath(null)
     }
   }
+
+  const summaryLines = useMemo(
+    () => (briefing?.summary ? splitSummaryLines(briefing.summary) : []),
+    [briefing?.summary]
+  )
 
   const mac = window.dashboard.platform === 'darwin'
   const attention = briefing?.attention
@@ -353,212 +452,259 @@ export function CompanionApp() {
               )}
 
               <section className="companion-section">
-                <div className="companion-section-head">
-                  <h2>Focus next</h2>
-                  {briefing.generatedBy && (
-                    <span className="companion-meta">{briefing.generatedBy}</span>
-                  )}
-                </div>
-                {briefing.summary && <p className="companion-summary">{briefing.summary}</p>}
-                {focusNext.length === 0 ? (
-                  <EmptyNote>No active focus items for this filter.</EmptyNote>
-                ) : (
-                  <div className="companion-list">
-                    {focusNext.map((item, idx) => (
-                      <div key={`${item.project ?? 'all'}-${item.title}-${idx}`} className="companion-row">
-                        <div className="companion-row-top">
-                          {item.project && (
-                            <span className="project-pill">
-                              <span
-                                className="project-dot"
-                                style={{ '--dot-color': projectRouteColor(item.project) } as CSSProperties}
-                                aria-hidden
-                              />
-                              {item.project}
-                            </span>
-                          )}
-                          <div className="companion-row-actions">
-                            <button
-                              type="button"
-                              className="mini-action"
-                              title="Add to Today tasks"
-                              onClick={() =>
-                                void handlePromote({
-                                  title: item.project ? `${item.project}: ${item.title}` : item.title,
-                                  notes: item.reason,
-                                  project: item.project,
-                                  relativePath: item.relativePath,
-                                  category: 'work'
-                                })
-                              }
-                            >
-                              <Plus size={12} /> Today
-                            </button>
-                            {item.relativePath && (
-                              <button
-                                type="button"
-                                className="mini-action icon-only"
-                                title="Open in Obsidian"
-                                aria-label="Open in Obsidian"
-                                onClick={() => void window.dashboard.openBrainNote(item.relativePath!)}
-                              >
-                                <ArrowUpRight size={13} />
-                              </button>
+                <SectionHead
+                  title="Focus next"
+                  count={focusNext.length}
+                  open={openSections.focus}
+                  onToggle={() => toggleSection('focus')}
+                  right={
+                    briefing.generatedBy ? (
+                      <span className="companion-meta">{briefing.generatedBy}</span>
+                    ) : undefined
+                  }
+                />
+                <Collapse open={openSections.focus}>
+                  <div className="companion-section-body">
+                    {summaryLines.length > 0 && (
+                      <ul className="companion-summary-list" aria-label="Overview">
+                        {summaryLines.map((line, index) => (
+                          <li key={index}>
+                            <InlineText text={line} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {focusNext.length === 0 ? (
+                      <EmptyNote>No active focus items for this filter.</EmptyNote>
+                    ) : (
+                      <div className="companion-list">
+                        {focusNext.map((item, idx) => (
+                          <div key={`${item.project ?? 'all'}-${item.title}-${idx}`} className="companion-row">
+                            <div className="companion-row-top">
+                              {item.project && (
+                                <span className="project-pill">
+                                  <span
+                                    className="project-dot"
+                                    style={{ '--dot-color': projectRouteColor(item.project) } as CSSProperties}
+                                    aria-hidden
+                                  />
+                                  {item.project}
+                                </span>
+                              )}
+                              <div className="companion-row-actions">
+                                <button
+                                  type="button"
+                                  className="mini-action"
+                                  title="Add to Today tasks"
+                                  onClick={() =>
+                                    void handlePromote({
+                                      title: item.project ? `${item.project}: ${item.title}` : item.title,
+                                      notes: item.reason,
+                                      project: item.project,
+                                      relativePath: item.relativePath,
+                                      category: 'work'
+                                    })
+                                  }
+                                >
+                                  <Plus size={12} /> Today
+                                </button>
+                                {item.relativePath && (
+                                  <button
+                                    type="button"
+                                    className="mini-action icon-only"
+                                    title="Open in Obsidian"
+                                    aria-label="Open in Obsidian"
+                                    onClick={() => void window.dashboard.openBrainNote(item.relativePath!)}
+                                  >
+                                    <ArrowUpRight size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="companion-row-title">
+                              <InlineText text={item.title} />
+                            </p>
+                            {item.reason && (
+                              <p className="companion-row-sub">
+                                <InlineText text={item.reason} />
+                              </p>
                             )}
                           </div>
-                        </div>
-                        <p className="companion-row-title">{item.title}</p>
-                        {item.reason && <p className="companion-row-sub">{item.reason}</p>}
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
+                </Collapse>
               </section>
 
               <section className="companion-section">
-                <div className="companion-section-head">
-                  <h2>Recently done</h2>
-                  <button
-                    type="button"
-                    className="companion-week-link tabular"
-                    title="Open weekly log in Obsidian"
-                    onClick={() => void window.dashboard.openBrainNote(briefing.weeklyLogPath)}
-                  >
-                    {briefing.weeklyTaskCount} tasks ·{' '}
-                    {briefing.weeklyLogPath.split('/').pop()?.replace(/\.md$/i, '')}
-                    <ArrowUpRight size={12} />
-                  </button>
-                </div>
-                {recentlyCompleted.length === 0 ? (
-                  <EmptyNote>No recent milestones logged yet.</EmptyNote>
-                ) : (
-                  <div className="companion-list">
-                    {recentlyCompleted.map((item, idx) => (
-                      <div key={`${item.project ?? 'done'}-${idx}`} className="companion-row compact">
-                        <div className="companion-row-top">
-                          {item.project && (
-                            <span className="project-pill">
-                              <span
-                                className="project-dot"
-                                style={{ '--dot-color': projectRouteColor(item.project) } as CSSProperties}
-                                aria-hidden
-                              />
-                              {item.project}
-                            </span>
-                          )}
-                          {item.date && <span className="companion-date tabular">{item.date}</span>}
-                        </div>
-                        <p className="companion-row-title">{item.title}</p>
+                <SectionHead
+                  title="Recently done"
+                  count={recentlyCompleted.length}
+                  open={openSections.done}
+                  onToggle={() => toggleSection('done')}
+                  right={
+                    <button
+                      type="button"
+                      className="companion-week-link tabular"
+                      title="Open weekly log in Obsidian"
+                      onClick={() => void window.dashboard.openBrainNote(briefing.weeklyLogPath)}
+                    >
+                      {briefing.weeklyTaskCount} tasks ·{' '}
+                      {briefing.weeklyLogPath.split('/').pop()?.replace(/\.md$/i, '')}
+                      <ArrowUpRight size={12} />
+                    </button>
+                  }
+                />
+                <Collapse open={openSections.done}>
+                  <div className="companion-section-body">
+                    {recentlyCompleted.length === 0 ? (
+                      <EmptyNote>No recent milestones logged yet.</EmptyNote>
+                    ) : (
+                      <div className="companion-list">
+                        {recentlyCompleted.map((item, idx) => (
+                          <div key={`${item.project ?? 'done'}-${idx}`} className="companion-row compact">
+                            <div className="companion-row-top">
+                              {item.project && (
+                                <span className="project-pill">
+                                  <span
+                                    className="project-dot"
+                                    style={{ '--dot-color': projectRouteColor(item.project) } as CSSProperties}
+                                    aria-hidden
+                                  />
+                                  {item.project}
+                                </span>
+                              )}
+                              {item.date && <span className="companion-date tabular">{item.date}</span>}
+                            </div>
+                            <p className="companion-row-title">
+                              <InlineText text={item.title} />
+                            </p>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
+                </Collapse>
               </section>
 
               <section className="companion-section">
-                <div className="companion-section-head">
-                  <h2>Ideas</h2>
-                  <Segmented<IdeaFilter>
-                    size="sm"
-                    label="Filter ideas by source"
-                    value={ideaFilter}
-                    onChange={(val) => setIdeaFilter(val)}
-                    options={[
-                      { value: 'all', label: `All (${briefing.ideas.length})` },
-                      { value: 'agent', label: `Agent (${agentCount})` },
-                      { value: 'user', label: `You (${userCount})` }
-                    ]}
-                  />
-                </div>
-                {ideas.length === 0 ? (
-                  <EmptyNote>No matching ideas in Brain2.</EmptyNote>
-                ) : (
-                  <div className="companion-list">
-                    {ideas.map((idea) => {
-                      const isShortlisted = idea.status === 'shortlisted'
-                      const isBusy = busyPath === idea.relativePath
-                      return (
-                        <div key={idea.relativePath} className="companion-row">
-                          <div className="companion-row-top">
-                            <span className={cn('provenance-badge', idea.provenance)}>
-                              {idea.provenance === 'agent' ? 'Agent' : 'You'}
-                            </span>
-                            {idea.projects.slice(0, 2).map((proj) => (
-                              <span key={proj} className="project-pill">
-                                <span
-                                  className="project-dot"
-                                  style={{ '--dot-color': projectRouteColor(proj) } as CSSProperties}
-                                  aria-hidden
-                                />
-                                {proj}
-                              </span>
-                            ))}
-                            {isShortlisted && <span className="status-pill">Shortlisted</span>}
-                          </div>
-                          <p className="companion-row-title">{idea.title}</p>
-                          {(idea.aiReason || idea.summary) && (
-                            <p className="companion-row-sub">{idea.aiReason || idea.summary}</p>
-                          )}
-                          {idea.inspiredBy && (
-                            <p className="companion-row-meta">Inspired by {idea.inspiredBy}</p>
-                          )}
-                          <div className="companion-idea-actions">
-                            <button
-                              type="button"
-                              className="mini-action"
-                              onClick={() =>
-                                void handlePromote({
-                                  title: idea.projects[0] ? `${idea.projects[0]}: ${idea.title}` : idea.title,
-                                  notes: idea.aiReason || idea.summary,
-                                  project: idea.projects[0],
-                                  relativePath: idea.relativePath,
-                                  category: 'work'
-                                })
-                              }
-                            >
-                              <Plus size={12} /> Today
-                            </button>
-                            <button
-                              type="button"
-                              className={cn('mini-action', isShortlisted && 'active')}
-                              disabled={isBusy}
-                              onClick={() =>
-                                void handleIdeaStatus(
-                                  idea,
-                                  isShortlisted
-                                    ? idea.provenance === 'agent'
-                                      ? 'proposed'
-                                      : 'seed'
-                                    : 'shortlisted'
-                                )
-                              }
-                            >
-                              <Star size={12} /> {isShortlisted ? 'Shortlisted' : 'Shortlist'}
-                            </button>
-                            <button
-                              type="button"
-                              className="mini-action"
-                              disabled={isBusy}
-                              title="Archive idea (never deletes)"
-                              onClick={() => void handleIdeaStatus(idea, 'archived')}
-                            >
-                              <Archive size={12} /> Archive
-                            </button>
-                            <button
-                              type="button"
-                              className="mini-action icon-only ml-auto"
-                              title="Open note in Obsidian"
-                              aria-label="Open note in Obsidian"
-                              onClick={() => void window.dashboard.openBrainNote(idea.relativePath)}
-                            >
-                              <ArrowUpRight size={13} />
-                            </button>
-                          </div>
-                        </div>
-                      )
-                    })}
+                <SectionHead
+                  title="Ideas"
+                  count={ideas.length}
+                  open={openSections.ideas}
+                  onToggle={() => toggleSection('ideas')}
+                  right={
+                    <Segmented<IdeaFilter>
+                      size="sm"
+                      label="Filter ideas by source"
+                      value={ideaFilter}
+                      onChange={(val) => setIdeaFilter(val)}
+                      options={[
+                        { value: 'all', label: `All (${briefing.ideas.length})` },
+                        { value: 'agent', label: `Agent (${agentCount})` },
+                        { value: 'user', label: `You (${userCount})` }
+                      ]}
+                    />
+                  }
+                />
+                <Collapse open={openSections.ideas}>
+                  <div className="companion-section-body">
+                    {ideas.length === 0 ? (
+                      <EmptyNote>No matching ideas in Brain2.</EmptyNote>
+                    ) : (
+                      <div className="companion-list">
+                        {ideas.map((idea) => {
+                          const isShortlisted = idea.status === 'shortlisted'
+                          const isBusy = busyPath === idea.relativePath
+                          return (
+                            <div key={idea.relativePath} className="companion-row">
+                              <div className="companion-row-top">
+                                <span className={cn('provenance-badge', idea.provenance)}>
+                                  {idea.provenance === 'agent' ? 'Agent' : 'You'}
+                                </span>
+                                {idea.projects.slice(0, 2).map((proj) => (
+                                  <span key={proj} className="project-pill">
+                                    <span
+                                      className="project-dot"
+                                      style={{ '--dot-color': projectRouteColor(proj) } as CSSProperties}
+                                      aria-hidden
+                                    />
+                                    {proj}
+                                  </span>
+                                ))}
+                                {isShortlisted && <span className="status-pill">Shortlisted</span>}
+                              </div>
+                              <p className="companion-row-title">
+                                <InlineText text={idea.title} />
+                              </p>
+                              {(idea.aiReason || idea.summary) && (
+                                <p className="companion-row-sub">
+                                  <InlineText text={idea.aiReason || idea.summary} />
+                                </p>
+                              )}
+                              {idea.inspiredBy && (
+                                <p className="companion-row-meta">Inspired by {idea.inspiredBy}</p>
+                              )}
+                              <div className="companion-idea-actions">
+                                <button
+                                  type="button"
+                                  className="mini-action"
+                                  onClick={() =>
+                                    void handlePromote({
+                                      title: idea.projects[0] ? `${idea.projects[0]}: ${idea.title}` : idea.title,
+                                      notes: idea.aiReason || idea.summary,
+                                      project: idea.projects[0],
+                                      relativePath: idea.relativePath,
+                                      category: 'work'
+                                    })
+                                  }
+                                >
+                                  <Plus size={12} /> Today
+                                </button>
+                                <button
+                                  type="button"
+                                  className={cn('mini-action', isShortlisted && 'active')}
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleIdeaStatus(
+                                      idea,
+                                      isShortlisted
+                                        ? idea.provenance === 'agent'
+                                          ? 'proposed'
+                                          : 'seed'
+                                        : 'shortlisted'
+                                    )
+                                  }
+                                >
+                                  <Star size={12} /> {isShortlisted ? 'Shortlisted' : 'Shortlist'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini-action"
+                                  disabled={isBusy}
+                                  title="Archive idea (never deletes)"
+                                  onClick={() => void handleIdeaStatus(idea, 'archived')}
+                                >
+                                  <Archive size={12} /> Archive
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini-action icon-only ml-auto"
+                                  title="Open note in Obsidian"
+                                  aria-label="Open note in Obsidian"
+                                  onClick={() => void window.dashboard.openBrainNote(idea.relativePath)}
+                                >
+                                  <ArrowUpRight size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
+                </Collapse>
               </section>
             </>
           )}
