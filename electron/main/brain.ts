@@ -1,7 +1,8 @@
-import { shell } from 'electron'
+import { safeStorage, shell } from 'electron'
 import { access, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import type {
+  BrainAiProvider,
   BrainCaptureInput,
   BrainCaptureRecord,
   BrainCaptureResult,
@@ -10,6 +11,7 @@ import type {
   BrainTargetSection,
   BrainVaultStatus,
   BrainWeeklySyncResult,
+  CompanionSide,
   Task
 } from '../../src/types'
 import {
@@ -48,13 +50,80 @@ export function resolveSafeVaultPath(vaultPath: string, relativePath: string): s
   return candidate
 }
 
-async function readBrainConfig(userDataPath: string): Promise<BrainConfig> {
+export interface FullBrainConfig {
+  vaultPath: string
+  syncWeeklyTasks: boolean
+  aiProvider: BrainAiProvider
+  aiModel: string
+  aiApiKey: string
+  aiCliCommand: string
+  companionSide: CompanionSide
+  companionDocked: boolean
+}
+
+interface StoredBrainConfig {
+  vaultPath?: string
+  syncWeeklyTasks?: boolean
+  aiProvider?: BrainAiProvider
+  aiModel?: string
+  aiApiKey?: string
+  aiApiKeyEncrypted?: string
+  aiCliCommand?: string
+  companionSide?: CompanionSide
+  companionDocked?: boolean
+}
+
+const VALID_PROVIDERS = new Set<BrainAiProvider>(['gemini', 'openai', 'anthropic', 'cli'])
+
+function canEncrypt(): boolean {
+  try {
+    return Boolean(safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable())
+  } catch {
+    return false
+  }
+}
+
+function decryptKey(stored: StoredBrainConfig): string {
+  if (typeof stored.aiApiKeyEncrypted === 'string' && stored.aiApiKeyEncrypted) {
+    try {
+      if (canEncrypt()) {
+        return safeStorage.decryptString(Buffer.from(stored.aiApiKeyEncrypted, 'base64'))
+      }
+    } catch {
+      return ''
+    }
+  }
+  return typeof stored.aiApiKey === 'string' ? stored.aiApiKey : ''
+}
+
+function defaultBrainConfig(vaultPath: string): FullBrainConfig {
+  return {
+    vaultPath,
+    syncWeeklyTasks: true,
+    aiProvider: 'gemini',
+    aiModel: '',
+    aiApiKey: '',
+    aiCliCommand: '',
+    companionSide: 'right',
+    companionDocked: true
+  }
+}
+
+export async function readBrainConfigFull(userDataPath: string): Promise<FullBrainConfig> {
   const configPath = join(userDataPath, CONFIG_FILE)
   try {
-    const raw = JSON.parse(await readFile(configPath, 'utf8')) as Partial<BrainConfig>
+    const raw = JSON.parse(await readFile(configPath, 'utf8')) as StoredBrainConfig
+    const provider = raw.aiProvider && VALID_PROVIDERS.has(raw.aiProvider) ? raw.aiProvider : 'gemini'
+    const side: CompanionSide = raw.companionSide === 'left' ? 'left' : 'right'
     return {
       vaultPath: typeof raw.vaultPath === 'string' ? raw.vaultPath : '',
-      syncWeeklyTasks: raw.syncWeeklyTasks ?? true
+      syncWeeklyTasks: raw.syncWeeklyTasks ?? true,
+      aiProvider: provider,
+      aiModel: typeof raw.aiModel === 'string' ? raw.aiModel : '',
+      aiApiKey: decryptKey(raw),
+      aiCliCommand: typeof raw.aiCliCommand === 'string' ? raw.aiCliCommand : '',
+      companionSide: side,
+      companionDocked: raw.companionDocked ?? true
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -62,15 +131,31 @@ async function readBrainConfig(userDataPath: string): Promise<BrainConfig> {
     }
     const defaultVault =
       process.platform === 'win32' && (await exists(DEFAULT_WINDOWS_VAULT)) ? DEFAULT_WINDOWS_VAULT : ''
-    return { vaultPath: defaultVault, syncWeeklyTasks: true }
+    return defaultBrainConfig(defaultVault)
   }
 }
 
-async function writeBrainConfig(userDataPath: string, config: BrainConfig): Promise<void> {
+async function writeBrainConfigFull(userDataPath: string, config: FullBrainConfig): Promise<void> {
   const configPath = join(userDataPath, CONFIG_FILE)
   const tempPath = `${configPath}.tmp`
+  const toStore: StoredBrainConfig = {
+    vaultPath: config.vaultPath,
+    syncWeeklyTasks: config.syncWeeklyTasks,
+    aiProvider: config.aiProvider,
+    aiModel: config.aiModel,
+    aiCliCommand: config.aiCliCommand,
+    companionSide: config.companionSide,
+    companionDocked: config.companionDocked
+  }
+  if (config.aiApiKey) {
+    if (canEncrypt()) {
+      toStore.aiApiKeyEncrypted = safeStorage.encryptString(config.aiApiKey).toString('base64')
+    } else {
+      toStore.aiApiKey = config.aiApiKey
+    }
+  }
   await mkdir(userDataPath, { recursive: true })
-  await writeFile(tempPath, JSON.stringify(config, null, 2), 'utf8')
+  await writeFile(tempPath, JSON.stringify(toStore, null, 2), 'utf8')
   await rename(tempPath, configPath)
 }
 
@@ -168,7 +253,7 @@ async function pickAvailableNotePath(vaultPath: string, folder: string, baseName
 }
 
 export async function getBrainStatus(userDataPath: string): Promise<BrainVaultStatus> {
-  const config = await readBrainConfig(userDataPath)
+  const config = await readBrainConfigFull(userDataPath)
   const configured = Boolean(config.vaultPath.trim())
   const vaultExists = configured && (await exists(config.vaultPath))
   const { weekKey } = isoWeekRange()
@@ -182,7 +267,11 @@ export async function getBrainStatus(userDataPath: string): Promise<BrainVaultSt
       syncWeeklyTasks: config.syncWeeklyTasks,
       projects: [],
       recentCaptures: [],
-      weeklyLogFile
+      weeklyLogFile,
+      aiProvider: config.aiProvider,
+      aiModel: config.aiModel,
+      hasApiKey: Boolean(config.aiApiKey),
+      aiCliCommand: config.aiCliCommand
     }
   }
 
@@ -198,7 +287,11 @@ export async function getBrainStatus(userDataPath: string): Promise<BrainVaultSt
     syncWeeklyTasks: config.syncWeeklyTasks,
     projects,
     recentCaptures,
-    weeklyLogFile
+    weeklyLogFile,
+    aiProvider: config.aiProvider,
+    aiModel: config.aiModel,
+    hasApiKey: Boolean(config.aiApiKey),
+    aiCliCommand: config.aiCliCommand
   }
 }
 
@@ -206,13 +299,21 @@ export async function setBrainConfig(
   userDataPath: string,
   patch: Partial<BrainConfig>
 ): Promise<BrainVaultStatus> {
-  const current = await readBrainConfig(userDataPath)
-  const next: BrainConfig = {
+  const current = await readBrainConfigFull(userDataPath)
+  const nextProvider =
+    patch.aiProvider && VALID_PROVIDERS.has(patch.aiProvider) ? patch.aiProvider : current.aiProvider
+  const next: FullBrainConfig = {
     vaultPath: typeof patch.vaultPath === 'string' ? patch.vaultPath.trim() : current.vaultPath,
     syncWeeklyTasks:
-      typeof patch.syncWeeklyTasks === 'boolean' ? patch.syncWeeklyTasks : current.syncWeeklyTasks
+      typeof patch.syncWeeklyTasks === 'boolean' ? patch.syncWeeklyTasks : current.syncWeeklyTasks,
+    aiProvider: nextProvider,
+    aiModel: typeof patch.aiModel === 'string' ? patch.aiModel.trim() : current.aiModel,
+    aiApiKey: typeof patch.aiApiKey === 'string' ? patch.aiApiKey.trim() : current.aiApiKey,
+    aiCliCommand: typeof patch.aiCliCommand === 'string' ? patch.aiCliCommand.trim() : current.aiCliCommand,
+    companionSide: patch.companionSide === 'left' || patch.companionSide === 'right' ? patch.companionSide : current.companionSide,
+    companionDocked: typeof patch.companionDocked === 'boolean' ? patch.companionDocked : current.companionDocked
   }
-  await writeBrainConfig(userDataPath, next)
+  await writeBrainConfigFull(userDataPath, next)
   return getBrainStatus(userDataPath)
 }
 
@@ -225,7 +326,7 @@ export async function captureToBrain(
     return { ok: false, error: 'Write an idea, note, or link first.' }
   }
 
-  const config = await readBrainConfig(userDataPath)
+  const config = await readBrainConfigFull(userDataPath)
   if (!config.vaultPath || !(await exists(config.vaultPath))) {
     return { ok: false, error: 'Brain2 vault folder was not found. Pick it in Settings.' }
   }
@@ -261,7 +362,7 @@ export async function createBrainProject(
     return { ok: false, error: 'Enter a project name.' }
   }
 
-  const config = await readBrainConfig(userDataPath)
+  const config = await readBrainConfigFull(userDataPath)
   if (!config.vaultPath || !(await exists(config.vaultPath))) {
     return { ok: false, error: 'Brain2 vault folder was not found. Pick it in Settings.' }
   }
@@ -312,7 +413,7 @@ export async function syncWeeklyTasksToBrain(
   referenceDate?: string,
   now = new Date()
 ): Promise<BrainWeeklySyncResult> {
-  const config = await readBrainConfig(userDataPath)
+  const config = await readBrainConfigFull(userDataPath)
   if (!config.vaultPath || !(await exists(config.vaultPath))) {
     return { ok: false, count: 0, error: 'Brain2 vault folder was not found.' }
   }
@@ -338,7 +439,7 @@ export async function syncWeeklyTasksToBrain(
 }
 
 export async function openBrainNote(userDataPath: string, relativePath: string): Promise<boolean> {
-  const config = await readBrainConfig(userDataPath)
+  const config = await readBrainConfigFull(userDataPath)
   if (!config.vaultPath || !(await exists(config.vaultPath))) return false
   try {
     const safeAbs = resolveSafeVaultPath(config.vaultPath, relativePath)

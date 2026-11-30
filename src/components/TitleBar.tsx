@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Brain, Ghost, Minus, Moon, Pin, PinOff, Sun, X } from 'lucide-react'
+import { Brain, Ghost, Minus, Moon, PanelRight, Pin, PinOff, Sun, X } from 'lucide-react'
 import type { SyncStatus } from '../types'
 import { cn } from '@/lib/utils'
 
@@ -41,8 +41,10 @@ export function TitleBar({
   ghost,
   dark,
   brainOpen,
+  companionOpen,
   sync,
   onBrain,
+  onCompanion,
   onPin,
   onGhost,
   onTheme
@@ -51,8 +53,10 @@ export function TitleBar({
   ghost: boolean
   dark: boolean
   brainOpen: boolean
+  companionOpen: boolean
   sync: SyncStatus
   onBrain: () => void
+  onCompanion: () => void
   onPin: () => void
   onGhost: () => void
   onTheme: (origin: { x: number; y: number }) => void
@@ -63,6 +67,16 @@ export function TitleBar({
       <Wordmark />
       <SyncState status={sync} />
       <div className="window-actions">
+        <button
+          type="button"
+          aria-label="Toggle AI Briefing"
+          aria-pressed={companionOpen}
+          title="AI Briefing (Shift+B)"
+          className={companionOpen ? 'active' : ''}
+          onClick={onCompanion}
+        >
+          <PanelRight size={16} />
+        </button>
         <button
           type="button"
           aria-label="Capture to Brain2"

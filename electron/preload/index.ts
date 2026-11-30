@@ -2,9 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   BrainCaptureInput,
   BrainConfig,
+  CompanionSide,
+  CompanionWindowState,
   DashboardBridge,
   DashboardState,
   NotificationPayload,
+  PromoteTaskInput,
   Task
 } from '../../src/types'
 
@@ -69,6 +72,56 @@ const bridge: DashboardBridge = {
     >,
   openBrainNote: (relativePath: string) =>
     ipcRenderer.invoke('dashboard:brain-open-note', relativePath) as Promise<boolean>,
+  getBrainBriefing: () =>
+    ipcRenderer.invoke('dashboard:brain-briefing') as ReturnType<DashboardBridge['getBrainBriefing']>,
+  refreshBrainBriefing: () =>
+    ipcRenderer.invoke('dashboard:brain-refresh-briefing') as ReturnType<
+      DashboardBridge['refreshBrainBriefing']
+    >,
+  copyBrainBriefingPrompt: () =>
+    ipcRenderer.invoke('dashboard:brain-copy-prompt') as ReturnType<
+      DashboardBridge['copyBrainBriefingPrompt']
+    >,
+  updateBrainIdeaStatus: (relativePath, status) =>
+    ipcRenderer.invoke('dashboard:brain-idea-status', relativePath, status) as ReturnType<
+      DashboardBridge['updateBrainIdeaStatus']
+    >,
+  getCompanionState: () =>
+    ipcRenderer.invoke('dashboard:companion-state') as ReturnType<DashboardBridge['getCompanionState']>,
+  toggleCompanion: (open) =>
+    ipcRenderer.invoke('dashboard:companion-toggle', open) as ReturnType<
+      DashboardBridge['toggleCompanion']
+    >,
+  setCompanionDocked: (docked) =>
+    ipcRenderer.invoke('dashboard:companion-dock', docked) as ReturnType<
+      DashboardBridge['setCompanionDocked']
+    >,
+  setCompanionSide: (side: CompanionSide) =>
+    ipcRenderer.invoke('dashboard:companion-side', side) as ReturnType<
+      DashboardBridge['setCompanionSide']
+    >,
+  onCompanionState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: CompanionWindowState) => listener(state)
+    ipcRenderer.on('dashboard:companion-state', handler)
+    return () => ipcRenderer.removeListener('dashboard:companion-state', handler)
+  },
+  onBriefingUpdated: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('dashboard:briefing-updated', handler)
+    return () => ipcRenderer.removeListener('dashboard:briefing-updated', handler)
+  },
+  onThemeChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, theme: 'light' | 'dark') => listener(theme)
+    ipcRenderer.on('dashboard:theme-changed', handler)
+    return () => ipcRenderer.removeListener('dashboard:theme-changed', handler)
+  },
+  promoteBrainItemToTask: (input: PromoteTaskInput) =>
+    ipcRenderer.invoke('dashboard:promote-task', input) as Promise<boolean>,
+  onPromoteTask: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, input: PromoteTaskInput) => listener(input)
+    ipcRenderer.on('dashboard:promote-task', handler)
+    return () => ipcRenderer.removeListener('dashboard:promote-task', handler)
+  },
   minimize: () => ipcRenderer.send('dashboard:minimize'),
   hide: () => ipcRenderer.send('dashboard:hide'),
   quit: () => ipcRenderer.send('dashboard:quit')

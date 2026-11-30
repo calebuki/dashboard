@@ -1,29 +1,56 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import { OtpInput, type OtpStatus } from '@/components/ui/otp-input'
-import type { BrainConfig, BrainVaultStatus, DashboardSettings, SyncStatus, ThemePreference } from '../types'
+import type {
+  BrainAiProvider,
+  BrainConfig,
+  BrainVaultStatus,
+  DashboardSettings,
+  SyncStatus,
+  ThemePreference
+} from '../types'
 import { Segmented, Switch } from './primitives'
 import { SyncState } from './TitleBar'
+
+const DEFAULT_MODEL_HINTS: Record<Exclude<BrainAiProvider, 'cli'>, string> = {
+  gemini: 'gemini-2.5-flash',
+  openai: 'gpt-4.1-mini',
+  anthropic: 'claude-sonnet-4-5'
+}
 
 export function SettingsView({
   settings,
   sync,
   brain,
+  companionOpen,
   onSync,
   onSettings,
   onPickBrainVault,
   onBrainConfig,
+  onToggleCompanion,
   onTheme
 }: {
   settings: DashboardSettings
   sync: SyncStatus
   brain: BrainVaultStatus | null
+  companionOpen: boolean
   onSync: (s: SyncStatus) => void
   onSettings: (p: Partial<DashboardSettings>) => void
   onPickBrainVault: () => void
   onBrainConfig: (patch: Partial<BrainConfig>) => void
+  onToggleCompanion: () => void
   onTheme: (theme: ThemePreference, origin?: { x: number; y: number }) => void
 }) {
+  const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [modelDraft, setModelDraft] = useState(brain?.aiModel ?? '')
+  const [cliDraft, setCliDraft] = useState(brain?.aiCliCommand ?? '')
+
+  useEffect(() => {
+    setModelDraft(brain?.aiModel ?? '')
+    setCliDraft(brain?.aiCliCommand ?? '')
+  }, [brain?.aiModel, brain?.aiCliCommand])
+
+  const provider: BrainAiProvider = brain?.aiProvider ?? 'gemini'
   const mac = window.dashboard.platform === 'darwin'
   const mod = mac ? '⌘' : 'Ctrl'
   const shift = mac ? '⇧' : 'Shift'
@@ -133,6 +160,108 @@ export function SettingsView({
             onChange={(value) => onBrainConfig({ syncWeeklyTasks: value })}
           />
         </Row>
+        <Row title="Briefing panel" detail="Docked AI overview beside Dashboard">
+          <button type="button" className="soft-button sm" onClick={onToggleCompanion}>
+            {companionOpen ? 'Close' : 'Open'}
+          </button>
+        </Row>
+        <Row title="Briefing engine" detail="Used when clicking Refresh in the briefing panel">
+          <Segmented<BrainAiProvider>
+            size="sm"
+            label="Briefing engine"
+            value={provider}
+            onChange={(value) => onBrainConfig({ aiProvider: value })}
+            options={[
+              { value: 'gemini', label: 'Gemini' },
+              { value: 'openai', label: 'OpenAI' },
+              { value: 'anthropic', label: 'Claude' },
+              { value: 'cli', label: 'CLI' }
+            ]}
+          />
+        </Row>
+        {provider === 'cli' ? (
+          <Row title="CLI command" detail="Reads briefing prompt from stdin in your Brain2 vault">
+            <form
+              className="brain-inline-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                onBrainConfig({ aiCliCommand: cliDraft.trim() })
+              }}
+            >
+              <input
+                className="field-input sm"
+                value={cliDraft}
+                onChange={(event) => setCliDraft(event.target.value)}
+                onBlur={() => {
+                  if (cliDraft.trim() !== (brain?.aiCliCommand ?? '')) {
+                    onBrainConfig({ aiCliCommand: cliDraft.trim() })
+                  }
+                }}
+                placeholder="e.g. claude -p"
+                aria-label="CLI command"
+              />
+            </form>
+          </Row>
+        ) : (
+          <>
+            <Row
+              title="API key"
+              detail={
+                brain?.hasApiKey
+                  ? 'Saved encrypted on this computer (never synced)'
+                  : 'Stored encrypted on this computer only'
+              }
+            >
+              <form
+                className="brain-inline-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!apiKeyDraft.trim()) return
+                  onBrainConfig({ aiApiKey: apiKeyDraft.trim() })
+                  setApiKeyDraft('')
+                }}
+              >
+                <input
+                  type="password"
+                  className="field-input sm"
+                  value={apiKeyDraft}
+                  onChange={(event) => setApiKeyDraft(event.target.value)}
+                  placeholder={brain?.hasApiKey ? '•••••••• (saved)' : `Paste ${provider} key`}
+                  aria-label="API key"
+                />
+                {apiKeyDraft.trim() ? (
+                  <button type="submit" className="soft-button sm">
+                    Save
+                  </button>
+                ) : (
+                  brain?.hasApiKey && (
+                    <button
+                      type="button"
+                      className="ghost-button sm"
+                      onClick={() => onBrainConfig({ aiApiKey: '' })}
+                    >
+                      Clear
+                    </button>
+                  )
+                )}
+              </form>
+            </Row>
+            <Row title="Model override" detail={`Default: ${DEFAULT_MODEL_HINTS[provider]}`}>
+              <input
+                className="field-input sm"
+                value={modelDraft}
+                onChange={(event) => setModelDraft(event.target.value)}
+                onBlur={() => {
+                  if (modelDraft.trim() !== (brain?.aiModel ?? '')) {
+                    onBrainConfig({ aiModel: modelDraft.trim() })
+                  }
+                }}
+                placeholder={DEFAULT_MODEL_HINTS[provider]}
+                aria-label="Model override"
+              />
+            </Row>
+          </>
+        )}
       </Group>
 
       <Group label="Shortcuts">
@@ -152,6 +281,11 @@ export function SettingsView({
               <kbd>B</kbd>
             </dt>
             <dd>Capture to Brain2</dd>
+            <dt>
+              <kbd>{shift}</kbd>
+              <kbd>B</kbd>
+            </dt>
+            <dd>Toggle AI briefing panel</dd>
             <dt>
               <kbd>/</kbd>
             </dt>

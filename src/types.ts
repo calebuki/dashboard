@@ -194,9 +194,30 @@ export type BrainSection = 'auto' | 'idea' | 'design' | 'inspiration' | 'project
 
 export type BrainTargetSection = Exclude<BrainSection, 'auto'>
 
+export type BrainAiProvider = 'gemini' | 'openai' | 'anthropic' | 'cli'
+
+export type CompanionSide = 'left' | 'right'
+
+export type BrainIdeaProvenance = 'agent' | 'user'
+
+export type BrainIdeaStatus =
+  | 'seed'
+  | 'proposed'
+  | 'shortlisted'
+  | 'active'
+  | 'in-progress'
+  | 'done'
+  | 'archived'
+
 export interface BrainConfig {
   vaultPath: string
   syncWeeklyTasks: boolean
+  aiProvider?: BrainAiProvider
+  aiModel?: string
+  aiApiKey?: string
+  aiCliCommand?: string
+  companionSide?: CompanionSide
+  companionDocked?: boolean
 }
 
 export interface BrainCaptureRecord {
@@ -216,6 +237,96 @@ export interface BrainVaultStatus {
   projects: string[]
   recentCaptures: BrainCaptureRecord[]
   weeklyLogFile: string
+  aiProvider: BrainAiProvider
+  aiModel: string
+  hasApiKey: boolean
+  aiCliCommand: string
+}
+
+export interface BrainFocusItem {
+  title: string
+  project?: string
+  reason?: string
+  relativePath?: string
+  source: 'ai' | 'vault'
+}
+
+export interface BrainCompletedItem {
+  title: string
+  project?: string
+  date?: string
+  source: 'ai' | 'weekly' | 'handoff'
+}
+
+export interface BrainIdeaItem {
+  title: string
+  relativePath: string
+  provenance: BrainIdeaProvenance
+  status: string
+  projects: string[]
+  summary: string
+  inspiredBy?: string
+  url?: string
+  created: string
+  updated: string
+  aiRecommended?: boolean
+  aiReason?: string
+}
+
+export interface BrainStaleProject {
+  name: string
+  updated: string
+  daysStale: number
+  relativePath: string
+}
+
+export interface BrainVaultAttention {
+  inboxCount: number
+  inspirationCount: number
+  staleProjects: BrainStaleProject[]
+}
+
+export interface BrainBriefingData {
+  vaultExists: boolean
+  vaultPath: string
+  hasAiBriefing: boolean
+  generatedAt?: string
+  generatedBy?: string
+  summary: string
+  focusNext: BrainFocusItem[]
+  recentlyCompleted: BrainCompletedItem[]
+  weeklyTaskCount: number
+  weeklyLogPath: string
+  ideas: BrainIdeaItem[]
+  projects: string[]
+  attention: BrainVaultAttention
+}
+
+export interface BrainRefreshResult {
+  ok: boolean
+  briefing?: BrainBriefingData
+  error?: string
+  providerLabel?: string
+}
+
+export interface BrainIdeaUpdateResult {
+  ok: boolean
+  briefing?: BrainBriefingData
+  error?: string
+}
+
+export interface CompanionWindowState {
+  open: boolean
+  docked: boolean
+  side: CompanionSide
+}
+
+export interface PromoteTaskInput {
+  title: string
+  notes?: string
+  category?: Category
+  project?: string
+  relativePath?: string
 }
 
 export interface BrainCaptureInput {
@@ -273,6 +384,22 @@ export interface DashboardBridge {
   createBrainProject: (name: string) => Promise<BrainCreateProjectResult>
   syncWeeklyTasksToBrain: (tasks: Task[], referenceDate?: string) => Promise<BrainWeeklySyncResult>
   openBrainNote: (relativePath: string) => Promise<boolean>
+  getBrainBriefing: () => Promise<BrainBriefingData>
+  refreshBrainBriefing: () => Promise<BrainRefreshResult>
+  copyBrainBriefingPrompt: () => Promise<{ ok: boolean; error?: string }>
+  updateBrainIdeaStatus: (
+    relativePath: string,
+    status: 'shortlisted' | 'seed' | 'proposed' | 'archived'
+  ) => Promise<BrainIdeaUpdateResult>
+  getCompanionState: () => Promise<CompanionWindowState>
+  toggleCompanion: (open?: boolean) => Promise<CompanionWindowState>
+  setCompanionDocked: (docked: boolean) => Promise<CompanionWindowState>
+  setCompanionSide: (side: CompanionSide) => Promise<CompanionWindowState>
+  onCompanionState: (listener: (state: CompanionWindowState) => void) => () => void
+  onBriefingUpdated: (listener: () => void) => () => void
+  onThemeChanged: (listener: (theme: 'light' | 'dark') => void) => () => void
+  promoteBrainItemToTask: (input: PromoteTaskInput) => Promise<boolean>
+  onPromoteTask: (listener: (input: PromoteTaskInput) => void) => () => void
   minimize: () => void
   hide: () => void
   quit: () => void

@@ -6,6 +6,7 @@ import type {
   BrainCaptureInput,
   BrainConfig,
   BrainVaultStatus,
+  CompanionWindowState,
   DailyLog,
   DashboardSettings,
   DashboardState,
@@ -97,6 +98,11 @@ export default function App() {
   const [brainStatus, setBrainStatus] = useState<BrainVaultStatus | null>(null)
   const [brainOpen, setBrainOpen] = useState(false)
   const [brainPrefill, setBrainPrefill] = useState('')
+  const [companionState, setCompanionState] = useState<CompanionWindowState>({
+    open: false,
+    docked: true,
+    side: 'right'
+  })
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [now, setNow] = useState(Date.now())
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
@@ -124,6 +130,29 @@ export default function App() {
     )
     void window.dashboard.getSyncStatus().then(setSync)
     void window.dashboard.getBrainStatus?.().then(setBrainStatus)
+    void window.dashboard.getCompanionState?.().then(setCompanionState)
+    const offCompanion = window.dashboard.onCompanionState?.(setCompanionState)
+    const offPromote = window.dashboard.onPromoteTask?.((input) => {
+      const notes = [input.notes, input.relativePath ? `Brain2: ${input.relativePath}` : '']
+        .filter(Boolean)
+        .join('\n')
+      const task = taskFromDraft({
+        ...blankDraft(todayKey(), input.category ?? 'work'),
+        title: input.title,
+        notes,
+        estimateMinutes: 25
+      })
+      setState((current) => (current ? { ...current, tasks: [...current.tasks, task] } : current))
+      setView('today')
+      setToast({
+        id: Date.now(),
+        text: `Added “${task.title}” to Today`,
+        action: {
+          label: 'Edit',
+          run: () => setComposer({ date: task.dueDate, taskId: task.id, draft: draftFor(task) })
+        }
+      })
+    })
     void window.dashboard.loadState().then((stored) => {
       const next = rolloverTasks(stored ? normalizeDashboardState(stored) : createInitialState())
       setState(next)
@@ -141,6 +170,8 @@ export default function App() {
     return () => {
       offSync()
       offRemote()
+      offCompanion?.()
+      offPromote?.()
       query.removeEventListener('change', onScheme)
     }
   }, [])
@@ -588,7 +619,10 @@ export default function App() {
         return
       }
       if (sheetOpen || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === 'n') {
+      if (event.shiftKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        void window.dashboard.toggleCompanion()
+      } else if (event.key === 'n') {
         event.preventDefault()
         openNew()
       } else if (event.key === 'b') {
@@ -633,8 +667,10 @@ export default function App() {
           ghost={state.settings.overlayMode}
           dark={resolvedTheme === 'dark'}
           brainOpen={brainOpen}
+          companionOpen={companionState.open}
           sync={sync}
           onBrain={() => openBrain()}
+          onCompanion={() => void window.dashboard.toggleCompanion()}
           onPin={() => {
             const value = !state.settings.alwaysOnTop
             settings({ alwaysOnTop: value })
@@ -721,10 +757,12 @@ export default function App() {
                   settings={state.settings}
                   sync={sync}
                   brain={brainStatus}
+                  companionOpen={companionState.open}
                   onSync={setSync}
                   onSettings={settings}
                   onPickBrainVault={() => void pickBrainVault()}
                   onBrainConfig={(patch) => void updateBrainConfig(patch)}
+                  onToggleCompanion={() => void window.dashboard.toggleCompanion()}
                   onTheme={(theme, origin) => void applyTheme(theme, origin)}
                 />
               )}
