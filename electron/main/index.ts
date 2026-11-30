@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -12,9 +13,23 @@ import {
 } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DashboardState, NotificationPayload, ThemePreference } from '../../src/types'
+import type {
+  BrainCaptureInput,
+  BrainConfig,
+  DashboardState,
+  NotificationPayload,
+  Task,
+  ThemePreference
+} from '../../src/types'
 import { noteImageFileFromUrl, noteImageScheme } from '../../src/lib/notes'
 import { normalizeDashboardState } from '../../src/lib/state'
+import {
+  captureToBrain,
+  getBrainStatus,
+  openBrainNote,
+  setBrainConfig,
+  syncWeeklyTasksToBrain
+} from './brain'
 import { noteImageType, readNoteImage, saveNoteImage } from './note-images'
 import { DashboardSyncManager } from './sync'
 import trayIcon from '../../build/tray.png?asset'
@@ -262,6 +277,32 @@ function registerIpc(): void {
   )
   ipcMain.handle('dashboard:sign-out-sync', () => syncManager?.signOut())
   ipcMain.handle('dashboard:sync-now', () => syncManager?.syncNow())
+  ipcMain.handle('dashboard:brain-status', () => getBrainStatus(app.getPath('userData')))
+  ipcMain.handle('dashboard:brain-pick-vault', async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose Brain2 Obsidian Vault',
+      properties: ['openDirectory']
+    }
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) {
+      return getBrainStatus(app.getPath('userData'))
+    }
+    return setBrainConfig(app.getPath('userData'), { vaultPath: result.filePaths[0] })
+  })
+  ipcMain.handle('dashboard:brain-set-config', (_event, patch: Partial<BrainConfig>) =>
+    setBrainConfig(app.getPath('userData'), patch)
+  )
+  ipcMain.handle('dashboard:brain-capture', (_event, input: BrainCaptureInput) =>
+    captureToBrain(app.getPath('userData'), input)
+  )
+  ipcMain.handle('dashboard:brain-sync-weekly', (_event, tasks: Task[], referenceDate?: string) =>
+    syncWeeklyTasksToBrain(app.getPath('userData'), tasks, referenceDate)
+  )
+  ipcMain.handle('dashboard:brain-open-note', (_event, relativePath: string) =>
+    openBrainNote(app.getPath('userData'), relativePath)
+  )
   ipcMain.on('dashboard:minimize', () => mainWindow?.minimize())
   ipcMain.on('dashboard:hide', () => mainWindow?.hide())
   ipcMain.on('dashboard:quit', () => {

@@ -3,6 +3,9 @@ import { flushSync } from 'react-dom'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import type {
   ActiveTimer,
+  BrainCaptureInput,
+  BrainConfig,
+  BrainVaultStatus,
   DailyLog,
   DashboardSettings,
   DashboardState,
@@ -17,9 +20,10 @@ import type {
 } from './types'
 import { addDays, startOfMonth, todayKey } from './lib/date'
 import { relativeDayLabel, timeLabel } from './lib/format'
+import { completedTasksDigest } from './lib/brain'
 import { logDayKey, pendingLogReminder, updateLog } from './lib/daily-log'
 import { toggleCheckin } from './lib/goals'
-import { createNote, noteDisplayTitle, noteIsEmpty } from './lib/notes'
+import { createNote, noteDisplayTitle, noteIsEmpty, notePreview } from './lib/notes'
 import { parseQuickTask } from './lib/quick-add'
 import { pendingTaskReminders } from './lib/reminders'
 import {
@@ -31,6 +35,7 @@ import {
   taskFromDraft,
   toggleTaskComplete
 } from './lib/state'
+import { BrainSheet } from './components/BrainSheet'
 import { CalendarView } from './components/CalendarView'
 import { DailyLogSheet } from './components/DailyLog'
 import { Composer, blankDraft, type ComposerRequest } from './components/Composer'
@@ -89,6 +94,9 @@ export default function App() {
   const [goalSheet, setGoalSheet] = useState<{ goal?: Goal; draft?: GoalDraft } | null>(null)
   const [openNoteId, setOpenNoteId] = useState<string | null>(null)
   const [logDate, setLogDate] = useState<string | null>(null)
+  const [brainStatus, setBrainStatus] = useState<BrainVaultStatus | null>(null)
+  const [brainOpen, setBrainOpen] = useState(false)
+  const [brainPrefill, setBrainPrefill] = useState('')
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [now, setNow] = useState(Date.now())
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
@@ -96,6 +104,7 @@ export default function App() {
   )
   const themePreference = useRef<ThemePreference>('system')
   const loaded = useRef(false)
+  const lastWeeklyDigest = useRef('')
   const remindersInFlight = useRef(new Set<string>())
   const reduceMotion = useReducedMotion()
   const today = todayKey()
@@ -114,6 +123,7 @@ export default function App() {
       })
     )
     void window.dashboard.getSyncStatus().then(setSync)
+    void window.dashboard.getBrainStatus?.().then(setBrainStatus)
     void window.dashboard.loadState().then((stored) => {
       const next = rolloverTasks(stored ? normalizeDashboardState(stored) : createInitialState())
       setState(next)
@@ -154,6 +164,18 @@ export default function App() {
     const id = window.setTimeout(() => void window.dashboard.saveState(state), 220)
     return () => clearTimeout(id)
   }, [state])
+
+  const weeklyDigest = state ? completedTasksDigest(state.tasks, today) : ''
+  useEffect(() => {
+    if (!state || !loaded.current || !brainStatus?.exists || !brainStatus.syncWeeklyTasks) return
+    if (weeklyDigest === lastWeeklyDigest.current) return
+    const id = window.setTimeout(() => {
+      void window.dashboard.syncWeeklyTasksToBrain(state.tasks, today).then((res) => {
+        if (res.ok) lastWeeklyDigest.current = weeklyDigest
+      })
+    }, 600)
+    return () => clearTimeout(id)
+  }, [state, weeklyDigest, today, brainStatus?.exists, brainStatus?.syncWeeklyTasks])
 
   const timerRunning = Boolean(state?.activeTimer && state.activeTimer.pausedRemainingSeconds === undefined)
   useEffect(() => {
@@ -223,6 +245,55 @@ export default function App() {
     []
   )
   const dismissToast = useCallback(() => setToast(null), [])
+
+  const openBrain = useCallback((prefill = '') => {
+    setBrainPrefill(prefill)
+    setBrainOpen(true)
+    void window.dashboard.getBrainStatus?.().then(setBrainStatus)
+  }, [])
+
+  const pickBrainVault = async () => {
+    const next = await window.dashboard.pickBrainVault()
+    setBrainStatus(next)
+    if (next.exists) showToast(`Vault set to ${next.vaultPath}`)
+  }
+
+  const updateBrainConfig = async (patch: Partial<BrainConfig>) => {
+    const next = await window.dashboard.setBrainConfig(patch)
+    setBrainStatus(next)
+  }
+
+  const captureToBrain = async (input: BrainCaptureInput): Promise<boolean> => {
+    const result = await window.dashboard.captureToBrain(input)
+    if (!result.ok || !result.record) {
+      showToast(result.error ?? 'Could not save to Brain2.')
+      return false
+    }
+    const record = result.record
+    void window.dashboard.getBrainStatus().then(setBrainStatus)
+    const folder = record.relativePath.split('/').slice(0, -1).join('/')
+    showToast(`Saved to ${folder}`, {
+      label: 'Open',
+      run: () => void window.dashboard.openBrainNote(record.relativePath)
+    })
+    return true
+  }
+
+  const syncWeeklyTasks = async () => {
+    if (!state) return
+    const result = await window.dashboard.syncWeeklyTasksToBrain(state.tasks, today)
+    if (!result.ok) {
+      showToast(result.error ?? 'Could not sync weekly tasks.')
+      return
+    }
+    lastWeeklyDigest.current = completedTasksDigest(state.tasks, today)
+    showToast(
+      `Synced ${result.count} ${result.count === 1 ? 'task' : 'tasks'} to ${result.relativePath}`,
+      result.relativePath
+        ? { label: 'Open', run: () => void window.dashboard.openBrainNote(result.relativePath!) }
+        : undefined
+    )
+  }
 
   const settings = (patch: Partial<DashboardSettings>) =>
     update((current) => ({ ...current, settings: { ...current.settings, ...patch } }))
@@ -493,7 +564,7 @@ export default function App() {
   }
 
   // Keyboard shortcuts
-  const sheetOpen = Boolean(composer || goalSheet || logDate)
+  const sheetOpen = Boolean(composer || goalSheet || logDate || brainOpen)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !isTyping(event.target)) {
@@ -508,6 +579,9 @@ export default function App() {
       if (event.key === 'n') {
         event.preventDefault()
         openNew()
+      } else if (event.key === 'b') {
+        event.preventDefault()
+        openBrain()
       } else if (event.key === '/') {
         event.preventDefault()
         flushSync(() => setView('today'))
@@ -518,7 +592,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheetOpen, openNew, toast])
+  }, [sheetOpen, openNew, openBrain, toast])
 
   if (!state)
     return (
@@ -546,7 +620,9 @@ export default function App() {
           pinned={state.settings.alwaysOnTop}
           ghost={state.settings.overlayMode}
           dark={resolvedTheme === 'dark'}
+          brainOpen={brainOpen}
           sync={sync}
+          onBrain={() => openBrain()}
           onPin={() => {
             const value = !state.settings.alwaysOnTop
             settings({ alwaysOnTop: value })
@@ -621,6 +697,10 @@ export default function App() {
                   onClose={closeNote}
                   onChange={patchNote}
                   onDelete={deleteNote}
+                  onSendToBrain={(note) => {
+                    const text = [note.title.trim(), notePreview(note)].filter(Boolean).join('\n\n')
+                    openBrain(text)
+                  }}
                   onError={(message) => showToast(message)}
                 />
               )}
@@ -628,8 +708,11 @@ export default function App() {
                 <SettingsView
                   settings={state.settings}
                   sync={sync}
+                  brain={brainStatus}
                   onSync={setSync}
                   onSettings={settings}
+                  onPickBrainVault={() => void pickBrainVault()}
+                  onBrainConfig={(patch) => void updateBrainConfig(patch)}
                   onTheme={(theme, origin) => void applyTheme(theme, origin)}
                 />
               )}
@@ -688,6 +771,16 @@ export default function App() {
           onChange={changeLog}
           onConfig={saveLogConfig}
           onClose={() => setLogDate(null)}
+        />
+        <BrainSheet
+          open={brainOpen}
+          status={brainStatus}
+          prefill={brainPrefill}
+          onClose={() => setBrainOpen(false)}
+          onCapture={captureToBrain}
+          onPickVault={pickBrainVault}
+          onSyncWeekly={syncWeeklyTasks}
+          onOpenNote={(relativePath) => void window.dashboard.openBrainNote(relativePath)}
         />
       </main>
     </MotionConfig>

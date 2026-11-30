@@ -190,6 +190,56 @@ export interface SyncStatus {
   lastSyncedAt?: string
 }
 
+export type BrainSection = 'auto' | 'idea' | 'design' | 'inspiration' | 'project' | 'inbox'
+
+export type BrainTargetSection = Exclude<BrainSection, 'auto'>
+
+export interface BrainConfig {
+  vaultPath: string
+  syncWeeklyTasks: boolean
+}
+
+export interface BrainCaptureRecord {
+  title: string
+  section: BrainTargetSection
+  relativePath: string
+  project?: string
+  tags: string[]
+  createdAt: string
+}
+
+export interface BrainVaultStatus {
+  configured: boolean
+  exists: boolean
+  vaultPath: string
+  syncWeeklyTasks: boolean
+  projects: string[]
+  recentCaptures: BrainCaptureRecord[]
+  weeklyLogFile: string
+}
+
+export interface BrainCaptureInput {
+  text: string
+  url?: string
+  section?: BrainSection
+  project?: string
+  why?: string
+  tags?: string[]
+}
+
+export interface BrainCaptureResult {
+  ok: boolean
+  record?: BrainCaptureRecord
+  error?: string
+}
+
+export interface BrainWeeklySyncResult {
+  ok: boolean
+  relativePath?: string
+  count: number
+  error?: string
+}
+
 export interface DashboardBridge {
   platform: 'darwin' | 'win32' | 'linux'
   loadState: () => Promise<DashboardState | null>
@@ -208,6 +258,12 @@ export interface DashboardBridge {
   syncNow: () => Promise<SyncStatus>
   onSyncStatus: (listener: (status: SyncStatus) => void) => () => void
   onRemoteState: (listener: (state: DashboardState) => void) => () => void
+  getBrainStatus: () => Promise<BrainVaultStatus>
+  pickBrainVault: () => Promise<BrainVaultStatus>
+  setBrainConfig: (patch: Partial<BrainConfig>) => Promise<BrainVaultStatus>
+  captureToBrain: (input: BrainCaptureInput) => Promise<BrainCaptureResult>
+  syncWeeklyTasksToBrain: (tasks: Task[], referenceDate?: string) => Promise<BrainWeeklySyncResult>
+  openBrainNote: (relativePath: string) => Promise<boolean>
   minimize: () => void
   hide: () => void
   quit: () => void

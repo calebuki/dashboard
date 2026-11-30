@@ -100,7 +100,7 @@ await click('.focus-timer button[aria-label="Stop timer"]', 'the Stop timer butt
 
 await nav('Settings')
 const settingRowCount = await evaluate('document.querySelectorAll(".setting-row").length')
-if (settingRowCount !== 6) throw new Error(`Expected six setting rows, found ${settingRowCount}.`)
+if (settingRowCount !== 8) throw new Error(`Expected eight setting rows, found ${settingRowCount}.`)
 const settingsScreenshot = await capture('settings-smoke')
 
 socket.close()

@@ -15,6 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Bold,
+  Brain,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -55,6 +56,7 @@ export function NotesView({
   onClose,
   onChange,
   onDelete,
+  onSendToBrain,
   onError
 }: {
   notes: Note[]
@@ -66,6 +68,7 @@ export function NotesView({
   onClose: () => void
   onChange: (id: string, patch: Partial<Pick<Note, 'title' | 'html' | 'pinned'>>) => void
   onDelete: (note: Note) => void
+  onSendToBrain?: (note: Note) => void
   onError: (message: string) => void
 }) {
   const open = openId ? notes.find((note) => note.id === openId) : undefined
@@ -87,6 +90,7 @@ export function NotesView({
             onBack={onClose}
             onChange={(patch) => onChange(open.id, patch)}
             onDelete={() => onDelete(open)}
+            onSendToBrain={onSendToBrain ? () => onSendToBrain(open) : undefined}
             onError={onError}
           />
         </motion.section>
@@ -241,6 +245,7 @@ function NoteEditor({
   onBack,
   onChange,
   onDelete,
+  onSendToBrain,
   onError
 }: {
   note: Note
@@ -248,6 +253,7 @@ function NoteEditor({
   onBack: () => void
   onChange: (patch: Partial<Pick<Note, 'title' | 'html' | 'pinned'>>) => void
   onDelete: () => void
+  onSendToBrain?: () => void
   onError: (message: string) => void
 }) {
   const body = useRef<HTMLDivElement>(null)
@@ -496,6 +502,20 @@ function NoteEditor({
           <ChevronLeft size={17} /> Notes
         </button>
         <small className="note-edited">Edited {noteTimeLabel(note.updatedAt, now).toLowerCase()}</small>
+        {onSendToBrain && (
+          <button
+            type="button"
+            className="icon-button subtle"
+            aria-label="Send to Brain2"
+            title="Send to Brain2"
+            onClick={() => {
+              flush()
+              onSendToBrain()
+            }}
+          >
+            <Brain size={16} />
+          </button>
+        )}
         <button
           type="button"
           className={cn('icon-button subtle', note.pinned && 'on')}

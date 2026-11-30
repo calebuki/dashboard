@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Ghost, Minus, Moon, Pin, PinOff, Sun, X } from 'lucide-react'
+import { Brain, Ghost, Minus, Moon, Pin, PinOff, Sun, X } from 'lucide-react'
 import type { SyncStatus } from '../types'
 import { cn } from '@/lib/utils'
 
@@ -40,7 +40,9 @@ export function TitleBar({
   pinned,
   ghost,
   dark,
+  brainOpen,
   sync,
+  onBrain,
   onPin,
   onGhost,
   onTheme
@@ -48,7 +50,9 @@ export function TitleBar({
   pinned: boolean
   ghost: boolean
   dark: boolean
+  brainOpen: boolean
   sync: SyncStatus
+  onBrain: () => void
   onPin: () => void
   onGhost: () => void
   onTheme: (origin: { x: number; y: number }) => void
@@ -59,6 +63,16 @@ export function TitleBar({
       <Wordmark />
       <SyncState status={sync} />
       <div className="window-actions">
+        <button
+          type="button"
+          aria-label="Capture to Brain2"
+          aria-pressed={brainOpen}
+          title="Capture to Brain2 (B)"
+          className={brainOpen ? 'active' : ''}
+          onClick={onBrain}
+        >
+          <Brain size={16} />
+        </button>
         <button
           type="button"
           aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}

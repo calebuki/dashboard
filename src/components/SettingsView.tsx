@@ -1,21 +1,27 @@
 import { useState, type ReactNode } from 'react'
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import { OtpInput, type OtpStatus } from '@/components/ui/otp-input'
-import type { DashboardSettings, SyncStatus, ThemePreference } from '../types'
+import type { BrainConfig, BrainVaultStatus, DashboardSettings, SyncStatus, ThemePreference } from '../types'
 import { Segmented, Switch } from './primitives'
 import { SyncState } from './TitleBar'
 
 export function SettingsView({
   settings,
   sync,
+  brain,
   onSync,
   onSettings,
+  onPickBrainVault,
+  onBrainConfig,
   onTheme
 }: {
   settings: DashboardSettings
   sync: SyncStatus
+  brain: BrainVaultStatus | null
   onSync: (s: SyncStatus) => void
   onSettings: (p: Partial<DashboardSettings>) => void
+  onPickBrainVault: () => void
+  onBrainConfig: (patch: Partial<BrainConfig>) => void
   onTheme: (theme: ThemePreference, origin?: { x: number; y: number }) => void
 }) {
   const mac = window.dashboard.platform === 'darwin'
@@ -102,6 +108,33 @@ export function SettingsView({
         <SyncCard status={sync} onStatus={onSync} />
       </Group>
 
+      <Group label="Brain2">
+        <Row
+          title="Obsidian vault"
+          detail={
+            brain?.exists
+              ? brain.vaultPath
+              : brain?.vaultPath
+                ? `Missing: ${brain.vaultPath}`
+                : 'Choose a local vault folder'
+          }
+        >
+          <button type="button" className="soft-button sm" onClick={onPickBrainVault}>
+            Choose
+          </button>
+        </Row>
+        <Row
+          title="Sync weekly tasks"
+          detail={`Write completed tasks to ${brain?.weeklyLogFile ?? '05_Logs/Weekly'}`}
+        >
+          <Switch
+            label="Sync weekly tasks"
+            checked={brain?.syncWeeklyTasks ?? true}
+            onChange={(value) => onBrainConfig({ syncWeeklyTasks: value })}
+          />
+        </Row>
+      </Group>
+
       <Group label="Shortcuts">
         <div className="shortcuts">
           <dl>
@@ -115,6 +148,10 @@ export function SettingsView({
               <kbd>N</kbd>
             </dt>
             <dd>New task (new note on Notes)</dd>
+            <dt>
+              <kbd>B</kbd>
+            </dt>
+            <dd>Capture to Brain2</dd>
             <dt>
               <kbd>/</kbd>
             </dt>

@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DashboardBridge, DashboardState, NotificationPayload } from '../../src/types'
+import type {
+  BrainCaptureInput,
+  BrainConfig,
+  DashboardBridge,
+  DashboardState,
+  NotificationPayload,
+  Task
+} from '../../src/types'
 
 const bridge: DashboardBridge = {
   platform: process.platform as DashboardBridge['platform'],
@@ -40,6 +47,24 @@ const bridge: DashboardBridge = {
     ipcRenderer.on('dashboard:remote-state', handler)
     return () => ipcRenderer.removeListener('dashboard:remote-state', handler)
   },
+  getBrainStatus: () =>
+    ipcRenderer.invoke('dashboard:brain-status') as ReturnType<DashboardBridge['getBrainStatus']>,
+  pickBrainVault: () =>
+    ipcRenderer.invoke('dashboard:brain-pick-vault') as ReturnType<DashboardBridge['pickBrainVault']>,
+  setBrainConfig: (patch: Partial<BrainConfig>) =>
+    ipcRenderer.invoke('dashboard:brain-set-config', patch) as ReturnType<
+      DashboardBridge['setBrainConfig']
+    >,
+  captureToBrain: (input: BrainCaptureInput) =>
+    ipcRenderer.invoke('dashboard:brain-capture', input) as ReturnType<
+      DashboardBridge['captureToBrain']
+    >,
+  syncWeeklyTasksToBrain: (tasks: Task[], referenceDate?: string) =>
+    ipcRenderer.invoke('dashboard:brain-sync-weekly', tasks, referenceDate) as ReturnType<
+      DashboardBridge['syncWeeklyTasksToBrain']
+    >,
+  openBrainNote: (relativePath: string) =>
+    ipcRenderer.invoke('dashboard:brain-open-note', relativePath) as Promise<boolean>,
   minimize: () => ipcRenderer.send('dashboard:minimize'),
   hide: () => ipcRenderer.send('dashboard:hide'),
   quit: () => ipcRenderer.send('dashboard:quit')

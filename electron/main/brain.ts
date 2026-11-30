@@ -1,0 +1,297 @@
+import { shell } from 'electron'
+import { access, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, join, relative, resolve } from 'node:path'
+import type {
+  BrainCaptureInput,
+  BrainCaptureRecord,
+  BrainCaptureResult,
+  BrainConfig,
+  BrainTargetSection,
+  BrainVaultStatus,
+  BrainWeeklySyncResult,
+  Task
+} from '../../src/types'
+import {
+  buildWeeklyTasksSection,
+  classifyBrainCapture,
+  formatBrainMarkdown,
+  isoWeekRange,
+  mergeWeeklyLogContent,
+  slugifyTitle
+} from '../../src/lib/brain'
+import { toDateKey } from '../../src/lib/date'
+
+const DEFAULT_WINDOWS_VAULT = 'D:\\Obsidian\\Brain2'
+const CONFIG_FILE = 'brain-config.json'
+
+const exists = (target: string) =>
+  access(target).then(
+    () => true,
+    () => false
+  )
+
+function toPosix(pathValue: string): string {
+  return pathValue.replace(/\\/g, '/')
+}
+
+/** Resolves a vault-relative path and rejects any traversal outside `vaultPath`. */
+export function resolveSafeVaultPath(vaultPath: string, relativePath: string): string {
+  const root = resolve(vaultPath)
+  const candidate = resolve(root, relativePath)
+  const rel = relative(root, candidate)
+  if (!rel || rel.startsWith('..') || rel.includes('..')) {
+    throw new Error('Path escapes the configured Brain2 vault.')
+  }
+  return candidate
+}
+
+async function readBrainConfig(userDataPath: string): Promise<BrainConfig> {
+  const configPath = join(userDataPath, CONFIG_FILE)
+  try {
+    const raw = JSON.parse(await readFile(configPath, 'utf8')) as Partial<BrainConfig>
+    return {
+      vaultPath: typeof raw.vaultPath === 'string' ? raw.vaultPath : '',
+      syncWeeklyTasks: raw.syncWeeklyTasks ?? true
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.error('Could not read Brain2 config', error)
+    }
+    const defaultVault =
+      process.platform === 'win32' && (await exists(DEFAULT_WINDOWS_VAULT)) ? DEFAULT_WINDOWS_VAULT : ''
+    return { vaultPath: defaultVault, syncWeeklyTasks: true }
+  }
+}
+
+async function writeBrainConfig(userDataPath: string, config: BrainConfig): Promise<void> {
+  const configPath = join(userDataPath, CONFIG_FILE)
+  const tempPath = `${configPath}.tmp`
+  await mkdir(userDataPath, { recursive: true })
+  await writeFile(tempPath, JSON.stringify(config, null, 2), 'utf8')
+  await rename(tempPath, configPath)
+}
+
+async function discoverProjects(vaultPath: string): Promise<string[]> {
+  const projectsDir = join(vaultPath, '01_Projects')
+  try {
+    const entries = await readdir(projectsDir, { withFileTypes: true })
+    return entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
+async function readRecentCaptures(vaultPath: string, limit = 6): Promise<BrainCaptureRecord[]> {
+  const logPath = join(vaultPath, '_meta', 'capture-log.md')
+  try {
+    const content = await readFile(logPath, 'utf8')
+    const rows: BrainCaptureRecord[] = []
+    for (const line of content.split(/\r?\n/)) {
+      if (!line.startsWith('|')) continue
+      const cells = line
+        .split('|')
+        .slice(1, -1)
+        .map((c) => c.trim())
+      if (cells.length < 5 || cells[0] === 'Timestamp' || /^-+$/.test(cells[0])) continue
+      const [createdAt, section, projectCell, title, noteCell] = cells
+      const pathMatch = noteCell.match(/\[\[([^\]|]+)/)
+      const relativePath = pathMatch ? `${pathMatch[1]}.md` : ''
+      if (!relativePath) continue
+      const cleanProject = projectCell.replace(/^\[\[|\]\]$/g, '').trim()
+      rows.push({
+        createdAt,
+        section: section as BrainTargetSection,
+        project: cleanProject && cleanProject !== '—' ? cleanProject : undefined,
+        title,
+        relativePath,
+        tags: []
+      })
+    }
+    return rows.slice(-limit).reverse()
+  } catch {
+    return []
+  }
+}
+
+async function appendCaptureLog(vaultPath: string, record: BrainCaptureRecord): Promise<void> {
+  const metaDir = join(vaultPath, '_meta')
+  const logPath = join(metaDir, 'capture-log.md')
+  await mkdir(metaDir, { recursive: true })
+
+  let existing = ''
+  try {
+    existing = await readFile(logPath, 'utf8')
+  } catch {
+    existing = [
+      '---',
+      'type: playbook',
+      'status: active',
+      'source: dashboard',
+      'projects: ["[[Dashboard]]"]',
+      'tags: [meta, capture-log]',
+      `created: ${record.createdAt.slice(0, 10)}`,
+      `updated: ${record.createdAt.slice(0, 10)}`,
+      '---',
+      '',
+      '# Capture Log',
+      '',
+      '| Timestamp | Section | Project | Title | Note |',
+      '|---|---|---|---|---|',
+      ''
+    ].join('\n')
+  }
+
+  const safeTitle = record.title.replace(/\|/g, '\\|')
+  const wikiTarget = toPosix(record.relativePath).replace(/\.md$/i, '')
+  const projectCell = record.project ? `[[${record.project}]]` : '—'
+  const row = `| ${record.createdAt} | ${record.section} | ${projectCell} | ${safeTitle} | [[${wikiTarget}\\|Open]] |`
+  const next = `${existing.trimEnd()}\n${row}\n`
+  await writeFile(logPath, next, 'utf8')
+}
+
+async function pickAvailableNotePath(vaultPath: string, folder: string, baseName: string): Promise<string> {
+  const folderAbs = resolveSafeVaultPath(vaultPath, folder)
+  await mkdir(folderAbs, { recursive: true })
+  for (let suffix = 1; suffix < 100; suffix += 1) {
+    const fileName = suffix === 1 ? `${baseName}.md` : `${baseName}-${suffix}.md`
+    const rel = toPosix(join(folder, fileName))
+    const abs = resolveSafeVaultPath(vaultPath, rel)
+    if (!(await exists(abs))) return rel
+  }
+  throw new Error('Could not find an available filename in the Brain2 vault.')
+}
+
+export async function getBrainStatus(userDataPath: string): Promise<BrainVaultStatus> {
+  const config = await readBrainConfig(userDataPath)
+  const configured = Boolean(config.vaultPath.trim())
+  const vaultExists = configured && (await exists(config.vaultPath))
+  const { weekKey } = isoWeekRange()
+  const weeklyLogFile = `05_Logs/Weekly/${weekKey}.md`
+
+  if (!vaultExists) {
+    return {
+      configured,
+      exists: false,
+      vaultPath: config.vaultPath,
+      syncWeeklyTasks: config.syncWeeklyTasks,
+      projects: [],
+      recentCaptures: [],
+      weeklyLogFile
+    }
+  }
+
+  const [projects, recentCaptures] = await Promise.all([
+    discoverProjects(config.vaultPath),
+    readRecentCaptures(config.vaultPath)
+  ])
+
+  return {
+    configured: true,
+    exists: true,
+    vaultPath: config.vaultPath,
+    syncWeeklyTasks: config.syncWeeklyTasks,
+    projects,
+    recentCaptures,
+    weeklyLogFile
+  }
+}
+
+export async function setBrainConfig(
+  userDataPath: string,
+  patch: Partial<BrainConfig>
+): Promise<BrainVaultStatus> {
+  const current = await readBrainConfig(userDataPath)
+  const next: BrainConfig = {
+    vaultPath: typeof patch.vaultPath === 'string' ? patch.vaultPath.trim() : current.vaultPath,
+    syncWeeklyTasks:
+      typeof patch.syncWeeklyTasks === 'boolean' ? patch.syncWeeklyTasks : current.syncWeeklyTasks
+  }
+  await writeBrainConfig(userDataPath, next)
+  return getBrainStatus(userDataPath)
+}
+
+export async function captureToBrain(
+  userDataPath: string,
+  input: BrainCaptureInput,
+  now = new Date()
+): Promise<BrainCaptureResult> {
+  if (!input.text?.trim()) {
+    return { ok: false, error: 'Write an idea, note, or link first.' }
+  }
+
+  const config = await readBrainConfig(userDataPath)
+  if (!config.vaultPath || !(await exists(config.vaultPath))) {
+    return { ok: false, error: 'Brain2 vault folder was not found. Pick it in Settings.' }
+  }
+
+  const projects = await discoverProjects(config.vaultPath)
+  const classified = classifyBrainCapture(input, projects)
+  const markdown = formatBrainMarkdown(classified, input, now)
+  const baseName = `${toDateKey(now)}-${slugifyTitle(classified.title)}`
+  const relativePath = await pickAvailableNotePath(config.vaultPath, classified.folder, baseName)
+  const targetAbs = resolveSafeVaultPath(config.vaultPath, relativePath)
+
+  await writeFile(targetAbs, markdown, 'utf8')
+
+  const record: BrainCaptureRecord = {
+    title: classified.title,
+    section: classified.section,
+    relativePath,
+    project: classified.projects[0],
+    tags: classified.tags,
+    createdAt: now.toISOString().slice(0, 16).replace('T', ' ')
+  }
+  await appendCaptureLog(config.vaultPath, record)
+  return { ok: true, record }
+}
+
+export async function syncWeeklyTasksToBrain(
+  userDataPath: string,
+  tasks: Task[],
+  referenceDate?: string,
+  now = new Date()
+): Promise<BrainWeeklySyncResult> {
+  const config = await readBrainConfig(userDataPath)
+  if (!config.vaultPath || !(await exists(config.vaultPath))) {
+    return { ok: false, count: 0, error: 'Brain2 vault folder was not found.' }
+  }
+
+  const { weekKey, start, end, count, block } = buildWeeklyTasksSection(tasks, referenceDate)
+  const relativePath = `05_Logs/Weekly/${weekKey}.md`
+  const targetAbs = resolveSafeVaultPath(config.vaultPath, relativePath)
+  await mkdir(join(config.vaultPath, '05_Logs', 'Weekly'), { recursive: true })
+
+  let existing: string | null = null
+  try {
+    existing = await readFile(targetAbs, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+
+  const nextContent = mergeWeeklyLogContent(existing, weekKey, { start, end }, block, now)
+  if (nextContent !== existing) {
+    await writeFile(targetAbs, nextContent, 'utf8')
+  }
+
+  return { ok: true, relativePath, count }
+}
+
+export async function openBrainNote(userDataPath: string, relativePath: string): Promise<boolean> {
+  const config = await readBrainConfig(userDataPath)
+  if (!config.vaultPath || !(await exists(config.vaultPath))) return false
+  try {
+    const safeAbs = resolveSafeVaultPath(config.vaultPath, relativePath)
+    if (!(await exists(safeAbs))) return false
+    const vaultName = basename(resolve(config.vaultPath))
+    const fileParam = toPosix(relativePath).replace(/\.md$/i, '')
+    const url = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(fileParam)}`
+    await shell.openExternal(url)
+    return true
+  } catch (error) {
+    console.error('Could not open Brain2 note in Obsidian', error)
+    return false
+  }
+}
