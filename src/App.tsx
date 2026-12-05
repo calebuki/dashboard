@@ -13,6 +13,8 @@ import type {
   Goal,
   GoalDraft,
   LogConfig,
+  MarketsConfigPatch,
+  MarketsStatus,
   Note,
   SyncStatus,
   Task,
@@ -103,6 +105,12 @@ export default function App() {
     docked: true,
     side: 'right'
   })
+  const [marketsState, setMarketsState] = useState<CompanionWindowState>({
+    open: false,
+    docked: true,
+    side: 'left'
+  })
+  const [marketsStatus, setMarketsStatus] = useState<MarketsStatus | null>(null)
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [now, setNow] = useState(Date.now())
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
@@ -131,7 +139,13 @@ export default function App() {
     void window.dashboard.getSyncStatus().then(setSync)
     void window.dashboard.getBrainStatus?.().then(setBrainStatus)
     void window.dashboard.getCompanionState?.().then(setCompanionState)
+    void window.dashboard.getMarketsWindowState?.().then(setMarketsState)
+    void window.dashboard.getMarketsStatus?.().then(setMarketsStatus)
     const offCompanion = window.dashboard.onCompanionState?.(setCompanionState)
+    const offMarketsWin = window.dashboard.onMarketsWindowState?.(setMarketsState)
+    const offMarketsUpdated = window.dashboard.onMarketsUpdated?.(() => {
+      void window.dashboard.getMarketsStatus?.().then(setMarketsStatus)
+    })
     const offPromote = window.dashboard.onPromoteTask?.((input) => {
       const notes = [input.notes, input.relativePath ? `Brain2: ${input.relativePath}` : '']
         .filter(Boolean)
@@ -158,9 +172,7 @@ export default function App() {
       setState(next)
       loaded.current = true
       void window.dashboard.setAlwaysOnTop(next.settings.alwaysOnTop)
-      void window.dashboard.setOpacity(
-        next.settings.overlayMode ? next.settings.overlayOpacity : next.settings.opacity
-      )
+      void window.dashboard.setOpacity(next.settings.opacity)
     })
     const query = darkQuery()
     const onScheme = () => {
@@ -171,6 +183,8 @@ export default function App() {
       offSync()
       offRemote()
       offCompanion?.()
+      offMarketsWin?.()
+      offMarketsUpdated?.()
       offPromote?.()
       query.removeEventListener('change', onScheme)
     }
@@ -212,6 +226,10 @@ export default function App() {
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), timerRunning ? 1000 : 30_000)
     return () => clearInterval(id)
+  }, [timerRunning])
+
+  useEffect(() => {
+    void window.dashboard.setFocusTimerActive?.(timerRunning)
   }, [timerRunning])
 
   // Carry unfinished work forward when the day changes while the app stays open.
@@ -292,6 +310,32 @@ export default function App() {
   const updateBrainConfig = async (patch: Partial<BrainConfig>) => {
     const next = await window.dashboard.setBrainConfig(patch)
     setBrainStatus(next)
+  }
+
+  const updateMarketsConfig = async (patch: MarketsConfigPatch) => {
+    const next = await window.dashboard.setMarketsConfig(patch)
+    setMarketsStatus(next)
+  }
+
+  const connectRobinhood = async () => {
+    const res = await window.dashboard.connectRobinhoodSnapTrade()
+    if (!res.ok) {
+      showToast(res.error ?? 'Could not connect Robinhood.')
+      return
+    }
+    if (res.connectedDirectly) {
+      const next = await window.dashboard.getMarketsStatus()
+      setMarketsStatus(next)
+      showToast('Synced Robinhood portfolio.')
+      return
+    }
+    showToast('Complete Robinhood login in browser, then click Sync in Markets.')
+  }
+
+  const disconnectRobinhood = async () => {
+    const next = await window.dashboard.disconnectRobinhoodSnapTrade()
+    setMarketsStatus(next)
+    showToast('Disconnected Robinhood.')
   }
 
   const captureToBrain = async (input: BrainCaptureInput): Promise<boolean> => {
@@ -622,6 +666,9 @@ export default function App() {
       if (event.shiftKey && event.key.toLowerCase() === 'b') {
         event.preventDefault()
         void window.dashboard.toggleCompanion()
+      } else if (event.shiftKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault()
+        void window.dashboard.toggleMarkets()
       } else if (event.key === 'n') {
         event.preventDefault()
         openNew()
@@ -664,22 +711,18 @@ export default function App() {
       <main className={`app-shell ${timerTask ? 'has-timer' : ''}`}>
         <TitleBar
           pinned={state.settings.alwaysOnTop}
-          ghost={state.settings.overlayMode}
           dark={resolvedTheme === 'dark'}
           brainOpen={brainOpen}
           companionOpen={companionState.open}
+          marketsOpen={marketsState.open}
           sync={sync}
           onBrain={() => openBrain()}
           onCompanion={() => void window.dashboard.toggleCompanion()}
+          onMarkets={() => void window.dashboard.toggleMarkets()}
           onPin={() => {
             const value = !state.settings.alwaysOnTop
             settings({ alwaysOnTop: value })
             void window.dashboard.setAlwaysOnTop(value)
-          }}
-          onGhost={() => {
-            const value = !state.settings.overlayMode
-            settings({ overlayMode: value })
-            void window.dashboard.setOpacity(value ? state.settings.overlayOpacity : state.settings.opacity)
           }}
           onTheme={(origin) => void applyTheme(resolvedTheme === 'dark' ? 'light' : 'dark', origin)}
         />
@@ -758,11 +801,17 @@ export default function App() {
                   sync={sync}
                   brain={brainStatus}
                   companionOpen={companionState.open}
+                  markets={marketsStatus}
+                  marketsOpen={marketsState.open}
                   onSync={setSync}
                   onSettings={settings}
                   onPickBrainVault={() => void pickBrainVault()}
                   onBrainConfig={(patch) => void updateBrainConfig(patch)}
                   onToggleCompanion={() => void window.dashboard.toggleCompanion()}
+                  onMarketsConfig={(patch) => void updateMarketsConfig(patch)}
+                  onToggleMarkets={() => void window.dashboard.toggleMarkets()}
+                  onConnectRobinhood={() => void connectRobinhood()}
+                  onDisconnectRobinhood={() => void disconnectRobinhood()}
                   onTheme={(theme, origin) => void applyTheme(theme, origin)}
                 />
               )}

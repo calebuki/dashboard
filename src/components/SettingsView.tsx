@@ -6,6 +6,9 @@ import type {
   BrainConfig,
   BrainVaultStatus,
   DashboardSettings,
+  MarketsConfigPatch,
+  MarketsRefreshInterval,
+  MarketsStatus,
   SyncStatus,
   ThemePreference
 } from '../types'
@@ -23,39 +26,57 @@ export function SettingsView({
   sync,
   brain,
   companionOpen,
+  markets,
+  marketsOpen,
   onSync,
   onSettings,
   onPickBrainVault,
   onBrainConfig,
   onToggleCompanion,
+  onMarketsConfig,
+  onToggleMarkets,
+  onConnectRobinhood,
+  onDisconnectRobinhood,
   onTheme
 }: {
   settings: DashboardSettings
   sync: SyncStatus
   brain: BrainVaultStatus | null
   companionOpen: boolean
+  markets: MarketsStatus | null
+  marketsOpen: boolean
   onSync: (s: SyncStatus) => void
   onSettings: (p: Partial<DashboardSettings>) => void
   onPickBrainVault: () => void
   onBrainConfig: (patch: Partial<BrainConfig>) => void
   onToggleCompanion: () => void
+  onMarketsConfig: (patch: MarketsConfigPatch) => void
+  onToggleMarkets: () => void
+  onConnectRobinhood: () => void
+  onDisconnectRobinhood: () => void
   onTheme: (theme: ThemePreference, origin?: { x: number; y: number }) => void
 }) {
   const [apiKeyDraft, setApiKeyDraft] = useState('')
   const [modelDraft, setModelDraft] = useState(brain?.aiModel ?? '')
   const [cliDraft, setCliDraft] = useState(brain?.aiCliCommand ?? '')
+  const [snapClientDraft, setSnapClientDraft] = useState(markets?.snapTradeClientId ?? '')
+  const [snapKeyDraft, setSnapKeyDraft] = useState('')
 
   useEffect(() => {
     setModelDraft(brain?.aiModel ?? '')
     setCliDraft(brain?.aiCliCommand ?? '')
   }, [brain?.aiModel, brain?.aiCliCommand])
 
+  useEffect(() => {
+    setSnapClientDraft(markets?.snapTradeClientId ?? '')
+  }, [markets?.snapTradeClientId])
+
   const provider: BrainAiProvider = brain?.aiProvider ?? 'gemini'
   const mac = window.dashboard.platform === 'darwin'
   const mod = mac ? '⌘' : 'Ctrl'
   const shift = mac ? '⇧' : 'Shift'
   const enter = mac ? '↵' : 'Enter'
-  const opacity = settings.overlayMode ? settings.overlayOpacity : settings.opacity
+  const opacity = settings.opacity
 
   return (
     <section className="view settings-view">
@@ -80,21 +101,18 @@ export function SettingsView({
             ]}
           />
         </Row>
-        <Row
-          title={settings.overlayMode ? 'See-through opacity' : 'Window opacity'}
-          detail={`${Math.round(opacity * 100)}%${settings.overlayMode ? ' · see-through mode is on' : ''}`}
-        >
+        <Row title="Window opacity" detail={`${Math.round(opacity * 100)}%`}>
           <input
             type="range"
             className="range"
-            aria-label={settings.overlayMode ? 'See-through opacity' : 'Window opacity'}
+            aria-label="Window opacity"
             min="40"
             max="100"
             value={Math.round(opacity * 100)}
             style={{ '--value': `${((opacity * 100 - 40) / 60) * 100}%` } as React.CSSProperties}
             onChange={(event) => {
               const value = +event.target.value / 100
-              onSettings({ [settings.overlayMode ? 'overlayOpacity' : 'opacity']: value })
+              onSettings({ opacity: value })
               void window.dashboard.setOpacity(value)
             }}
           />
@@ -264,6 +282,119 @@ export function SettingsView({
         )}
       </Group>
 
+      <Group label="Markets">
+        <Row title="Markets & Portfolio" detail="Detachable sidebar for Robinhood and watchlist">
+          <button type="button" className="soft-button sm" onClick={onToggleMarkets}>
+            {marketsOpen ? 'Close' : 'Open'}
+          </button>
+        </Row>
+        <Row title="Refresh cadence" detail="How often quotes update while the market is open">
+          <Segmented<MarketsRefreshInterval>
+            size="sm"
+            label="Refresh cadence"
+            value={markets?.refreshSeconds ?? 60}
+            onChange={(value) => onMarketsConfig({ refreshSeconds: value })}
+            options={[
+              { value: 0, label: 'Manual' },
+              { value: 30, label: '30s' },
+              { value: 60, label: '1m' },
+              { value: 300, label: '5m' }
+            ]}
+          />
+        </Row>
+        <Row title="Hide during focus timer" detail="Keep prices out of sight while a timer runs">
+          <Switch
+            label="Hide during focus timer"
+            checked={markets?.hideDuringFocus ?? false}
+            onChange={(value) => onMarketsConfig({ hideDuringFocus: value })}
+          />
+        </Row>
+        <Row title="Show market benchmarks" detail="Pin SPY, QQQ, and BTC at the top">
+          <Switch
+            label="Show market benchmarks"
+            checked={markets?.showBenchmarks ?? true}
+            onChange={(value) => onMarketsConfig({ showBenchmarks: value })}
+          />
+        </Row>
+        <Row title="SnapTrade Client ID" detail="Free personal key from dashboard.snaptrade.com">
+          <input
+            className="field-input sm"
+            value={snapClientDraft}
+            onChange={(event) => setSnapClientDraft(event.target.value)}
+            onBlur={() => {
+              if (snapClientDraft.trim() !== (markets?.snapTradeClientId ?? '')) {
+                onMarketsConfig({ snapTradeClientId: snapClientDraft.trim() })
+              }
+            }}
+            placeholder="Client ID"
+            aria-label="SnapTrade Client ID"
+          />
+        </Row>
+        <Row
+          title="SnapTrade Consumer Key"
+          detail={
+            markets?.configuredSnapTrade
+              ? 'Saved encrypted on this computer (never synced)'
+              : 'Stored encrypted on this computer only'
+          }
+        >
+          <form
+            className="brain-inline-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!snapKeyDraft.trim()) return
+              onMarketsConfig({ snapTradeConsumerKey: snapKeyDraft.trim() })
+              setSnapKeyDraft('')
+            }}
+          >
+            <input
+              type="password"
+              className="field-input sm"
+              value={snapKeyDraft}
+              onChange={(event) => setSnapKeyDraft(event.target.value)}
+              placeholder={markets?.configuredSnapTrade ? '•••••••• (saved)' : 'Consumer Key'}
+              aria-label="SnapTrade Consumer Key"
+            />
+            {snapKeyDraft.trim() ? (
+              <button type="submit" className="soft-button sm">
+                Save
+              </button>
+            ) : (
+              markets?.configuredSnapTrade && (
+                <button
+                  type="button"
+                  className="ghost-button sm"
+                  onClick={() => onMarketsConfig({ snapTradeConsumerKey: '' })}
+                >
+                  Clear
+                </button>
+              )
+            )}
+          </form>
+        </Row>
+        <Row
+          title="Robinhood account"
+          detail={
+            markets?.connectedRobinhood
+              ? 'Read-only connection active'
+              : markets?.configuredSnapTrade
+                ? 'Keys saved — click Sync to pull Robinhood balances'
+                : 'Uses SnapTrade Personal API (read-only)'
+          }
+        >
+          <div className="brain-inline-form">
+            <button type="button" className="soft-button sm" onClick={onConnectRobinhood}>
+              {markets?.configuredSnapTrade ? 'Sync' : 'Connect'}
+            </button>
+            {markets?.configuredSnapTrade && (
+              <button type="button" className="ghost-button sm" onClick={onDisconnectRobinhood}>
+                Disconnect
+              </button>
+            )}
+          </div>
+        </Row>
+      </Group>
+
       <Group label="Shortcuts">
         <div className="shortcuts">
           <dl>
@@ -286,6 +417,11 @@ export function SettingsView({
               <kbd>B</kbd>
             </dt>
             <dd>Toggle AI briefing panel</dd>
+            <dt>
+              <kbd>{shift}</kbd>
+              <kbd>M</kbd>
+            </dt>
+            <dd>Toggle Markets & Portfolio</dd>
             <dt>
               <kbd>/</kbd>
             </dt>

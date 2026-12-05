@@ -393,22 +393,31 @@ async function callGemini(apiKey: string, model: string, prompt: string): Promis
 }
 
 async function callOpenAi(apiKey: string, model: string, prompt: string): Promise<string> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
+  const send = async (includeTemperature: boolean) => {
+    const body: Record<string, unknown> = {
       model,
-      temperature: 0.3,
       messages: [{ role: 'user', content: prompt }]
-    }),
-    signal: AbortSignal.timeout(60_000)
-  })
-  const payload = (await res.json().catch(() => ({}))) as {
-    choices?: { message?: { content?: string } }[]
-    error?: { message?: string }
+    }
+    if (includeTemperature) body.temperature = 0.3
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000)
+    })
+    const payload = (await res.json().catch(() => ({}))) as {
+      choices?: { message?: { content?: string } }[]
+      error?: { message?: string }
+    }
+    return { res, payload }
+  }
+
+  let { res, payload } = await send(true)
+  if (!res.ok && res.status === 400 && /temperature/i.test(payload.error?.message ?? '')) {
+    ;({ res, payload } = await send(false))
   }
   if (!res.ok) {
     throw new Error(payload.error?.message || `OpenAI returned HTTP ${res.status}`)
@@ -429,7 +438,6 @@ async function callAnthropic(apiKey: string, model: string, prompt: string): Pro
     body: JSON.stringify({
       model,
       max_tokens: 1800,
-      temperature: 0.3,
       messages: [{ role: 'user', content: prompt }]
     }),
     signal: AbortSignal.timeout(60_000)

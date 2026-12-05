@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Brain, Ghost, Minus, Moon, PanelRight, Pin, PinOff, Sun, X } from 'lucide-react'
+import { Brain, Minus, Moon, PanelRight, Pin, PinOff, Sun, TrendingUp, X } from 'lucide-react'
 import type { SyncStatus } from '../types'
 import { cn } from '@/lib/utils'
 
@@ -38,27 +38,27 @@ export function Wordmark() {
 
 export function TitleBar({
   pinned,
-  ghost,
   dark,
   brainOpen,
   companionOpen,
+  marketsOpen,
   sync,
   onBrain,
   onCompanion,
+  onMarkets,
   onPin,
-  onGhost,
   onTheme
 }: {
   pinned: boolean
-  ghost: boolean
   dark: boolean
   brainOpen: boolean
   companionOpen: boolean
+  marketsOpen: boolean
   sync: SyncStatus
   onBrain: () => void
   onCompanion: () => void
+  onMarkets: () => void
   onPin: () => void
-  onGhost: () => void
   onTheme: (origin: { x: number; y: number }) => void
 }) {
   const mac = window.dashboard.platform === 'darwin'
@@ -67,6 +67,16 @@ export function TitleBar({
       <Wordmark />
       <SyncState status={sync} />
       <div className="window-actions">
+        <button
+          type="button"
+          aria-label="Toggle Markets & Portfolio"
+          aria-pressed={marketsOpen}
+          title="Markets & Portfolio (Shift+M)"
+          className={marketsOpen ? 'active' : ''}
+          onClick={onMarkets}
+        >
+          <TrendingUp size={16} />
+        </button>
         <button
           type="button"
           aria-label="Toggle AI Briefing"
@@ -108,16 +118,6 @@ export function TitleBar({
               {dark ? <Moon size={16} /> : <Sun size={16} />}
             </motion.span>
           </AnimatePresence>
-        </button>
-        <button
-          type="button"
-          aria-label="See-through mode"
-          aria-pressed={ghost}
-          title="See-through mode"
-          className={ghost ? 'active' : ''}
-          onClick={onGhost}
-        >
-          <Ghost size={16} />
         </button>
         <button
           type="button"

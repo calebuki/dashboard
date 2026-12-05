@@ -335,8 +335,12 @@ export function CompanionApp() {
             {companion.docked && (
               <button
                 type="button"
-                aria-label="Flip docked side"
-                title={`Dock on ${companion.side === 'right' ? 'left' : 'right'} side`}
+                aria-label={companion.canSwapWithPeer ? 'Swap sides with Markets' : 'Flip docked side'}
+                title={
+                  companion.canSwapWithPeer
+                    ? 'Swap sides with Markets'
+                    : `Dock on ${companion.side === 'right' ? 'left' : 'right'} side`
+                }
                 onClick={() =>
                   void window.dashboard.setCompanionSide(companion.side === 'right' ? 'left' : 'right')
                 }

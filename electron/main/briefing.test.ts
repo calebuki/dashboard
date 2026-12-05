@@ -211,4 +211,57 @@ describe('electron brain briefing', () => {
     expect(written).toContain('generated_by: "Gemini (gemini-2.5-flash)"')
     expect(written).toContain('Freshly generated overview for Dashboard.')
   })
+
+  it('omits deprecated temperature when calling Anthropic models like claude-opus-5-5', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'brain2-anthropic-'))
+    const userData = join(root, 'userData')
+    const vault = join(root, 'Brain2')
+    await mkdir(join(vault, '01_Projects', 'Dashboard'), { recursive: true })
+    await writeFile(
+      join(vault, '01_Projects', 'Dashboard', 'overview.md'),
+      '---\nstatus: active\nupdated: 2026-11-29\n---\n# Dashboard\n## Current Focus (In Progress)\n- [ ] Verify Anthropic refresh\n',
+      'utf8'
+    )
+
+    await setBrainConfig(userData, {
+      vaultPath: vault,
+      aiProvider: 'anthropic',
+      aiModel: 'claude-opus-5-5',
+      aiApiKey: 'sk-ant-test'
+    })
+
+    let sentBody: Record<string, unknown> | null = null
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      sentBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [
+            {
+              type: 'text',
+              text: [
+                '# AI Briefing',
+                '## Summary',
+                'Anthropic refresh succeeded.',
+                '## Focus Next',
+                '- **[[Dashboard]]** — Keep shipping | Momentum is strong.',
+                '## Recently Completed',
+                '- **[[Dashboard]]** — Fixed Anthropic temperature (2026-11-29)',
+                '## Suggested Ideas'
+              ].join('\n')
+            }
+          ]
+        })
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await refreshBrainBriefing(userData, new Date(2026, 10, 29, 23, 5))
+    expect(result.ok).toBe(true)
+    expect(sentBody).not.toBeNull()
+    expect(sentBody!.model).toBe('claude-opus-5-5')
+    expect('temperature' in sentBody!).toBe(false)
+    expect(result.briefing?.summary).toBe('Anthropic refresh succeeded.')
+  })
 })

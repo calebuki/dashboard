@@ -2,10 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   BrainCaptureInput,
   BrainConfig,
+  ChartRange,
   CompanionSide,
   CompanionWindowState,
   DashboardBridge,
   DashboardState,
+  MarketsConfigPatch,
   NotificationPayload,
   PromoteTaskInput,
   Task
@@ -122,6 +124,62 @@ const bridge: DashboardBridge = {
     ipcRenderer.on('dashboard:promote-task', handler)
     return () => ipcRenderer.removeListener('dashboard:promote-task', handler)
   },
+  getMarketsWindowState: () =>
+    ipcRenderer.invoke('dashboard:markets-window-state') as ReturnType<
+      DashboardBridge['getMarketsWindowState']
+    >,
+  toggleMarkets: (open) =>
+    ipcRenderer.invoke('dashboard:markets-window-toggle', open) as ReturnType<
+      DashboardBridge['toggleMarkets']
+    >,
+  setMarketsDocked: (docked) =>
+    ipcRenderer.invoke('dashboard:markets-window-dock', docked) as ReturnType<
+      DashboardBridge['setMarketsDocked']
+    >,
+  setMarketsSide: (side) =>
+    ipcRenderer.invoke('dashboard:markets-window-side', side) as ReturnType<
+      DashboardBridge['setMarketsSide']
+    >,
+  onMarketsWindowState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: CompanionWindowState) => listener(state)
+    ipcRenderer.on('dashboard:markets-window-state', handler)
+    return () => ipcRenderer.removeListener('dashboard:markets-window-state', handler)
+  },
+  onMarketsUpdated: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('dashboard:markets-updated', handler)
+    return () => ipcRenderer.removeListener('dashboard:markets-updated', handler)
+  },
+  setFocusTimerActive: (active) =>
+    ipcRenderer.invoke('dashboard:markets-focus-mode', active) as Promise<void>,
+  getMarketsStatus: () =>
+    ipcRenderer.invoke('dashboard:markets-status') as ReturnType<DashboardBridge['getMarketsStatus']>,
+  setMarketsConfig: (patch: MarketsConfigPatch) =>
+    ipcRenderer.invoke('dashboard:markets-set-config', patch) as ReturnType<
+      DashboardBridge['setMarketsConfig']
+    >,
+  refreshMarketsData: (forcePortfolio) =>
+    ipcRenderer.invoke('dashboard:markets-refresh', forcePortfolio) as ReturnType<
+      DashboardBridge['refreshMarketsData']
+    >,
+  searchStocks: (query: string) =>
+    ipcRenderer.invoke('dashboard:markets-search', query) as ReturnType<
+      DashboardBridge['searchStocks']
+    >,
+  getStockChart: (symbol: string, range: ChartRange) =>
+    ipcRenderer.invoke('dashboard:markets-chart', symbol, range) as ReturnType<
+      DashboardBridge['getStockChart']
+    >,
+  connectRobinhoodSnapTrade: () =>
+    ipcRenderer.invoke('dashboard:markets-snaptrade-connect') as ReturnType<
+      DashboardBridge['connectRobinhoodSnapTrade']
+    >,
+  disconnectRobinhoodSnapTrade: () =>
+    ipcRenderer.invoke('dashboard:markets-snaptrade-disconnect') as ReturnType<
+      DashboardBridge['disconnectRobinhoodSnapTrade']
+    >,
+  openMarketExternal: (url: string) =>
+    ipcRenderer.invoke('dashboard:markets-open-external', url) as Promise<boolean>,
   minimize: () => ipcRenderer.send('dashboard:minimize'),
   hide: () => ipcRenderer.send('dashboard:hide'),
   quit: () => ipcRenderer.send('dashboard:quit')

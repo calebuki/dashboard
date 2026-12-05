@@ -319,6 +319,163 @@ export interface CompanionWindowState {
   open: boolean
   docked: boolean
   side: CompanionSide
+  canSwapWithPeer?: boolean
+}
+
+export type ChartRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL'
+
+export type MarketSessionState = 'pre' | 'regular' | 'post' | 'closed'
+
+export type MarketsRefreshInterval = 0 | 30 | 60 | 300
+
+export interface WatchlistItem {
+  symbol: string
+  name?: string
+  targetPrice?: number
+  targetDirection?: 'above' | 'below'
+  note?: string
+  addedAt: string
+}
+
+export interface StockQuote {
+  symbol: string
+  name: string
+  price: number
+  previousClose: number
+  change: number
+  changePercent: number
+  extendedPrice?: number
+  extendedChange?: number
+  extendedChangePercent?: number
+  session: MarketSessionState
+  currency: string
+  exchange?: string
+  dayHigh?: number
+  dayLow?: number
+  fiftyTwoWeekHigh?: number
+  fiftyTwoWeekLow?: number
+  volume?: number
+  sparkline: number[]
+  updatedAt: string
+}
+
+export interface ChartPoint {
+  time: number
+  close: number
+  open?: number
+  high?: number
+  low?: number
+  volume?: number
+}
+
+export interface StockChartData {
+  symbol: string
+  range: ChartRange
+  previousClose: number
+  currency: string
+  points: ChartPoint[]
+  updatedAt: string
+}
+
+export interface StockSearchResult {
+  symbol: string
+  name: string
+  exchange: string
+  type: string
+}
+
+export interface PortfolioPosition {
+  symbol: string
+  name: string
+  quantity: number
+  averageCost: number
+  price: number
+  marketValue: number
+  totalReturn: number
+  totalReturnPercent: number
+  dayChange?: number
+  dayChangePercent?: number
+  currency: string
+  source: 'robinhood' | 'manual'
+}
+
+export interface PortfolioSnapshot {
+  source: 'robinhood' | 'manual' | 'none'
+  accountName?: string
+  totalValue: number
+  cashAtHand: number
+  moneyInvested: number
+  buyingPower: number
+  dayChange: number
+  dayChangePercent: number
+  totalReturn: number
+  totalReturnPercent: number
+  positions: PortfolioPosition[]
+  updatedAt: string
+  error?: string
+}
+
+export interface ManualPositionInput {
+  symbol: string
+  name?: string
+  quantity: number
+  averageCost: number
+}
+
+export interface ManualPortfolioData {
+  cashAtHand: number
+  positions: ManualPositionInput[]
+}
+
+export interface MarketsConfigPatch {
+  windowSide?: CompanionSide
+  windowDocked?: boolean
+  stealthMode?: boolean
+  refreshSeconds?: MarketsRefreshInterval
+  hideDuringFocus?: boolean
+  showBenchmarks?: boolean
+  watchlist?: WatchlistItem[]
+  snapTradeClientId?: string
+  snapTradeConsumerKey?: string
+  manualPortfolio?: ManualPortfolioData | null
+}
+
+export interface MarketsStatus {
+  configuredSnapTrade: boolean
+  connectedRobinhood: boolean
+  hasSnapTradeUser: boolean
+  snapTradeClientId: string
+  stealthMode: boolean
+  refreshSeconds: MarketsRefreshInterval
+  hideDuringFocus: boolean
+  showBenchmarks: boolean
+  benchmarks: string[]
+  watchlist: WatchlistItem[]
+  manualPortfolio: ManualPortfolioData | null
+  cachedPortfolio: PortfolioSnapshot | null
+  windowSide: CompanionSide
+  windowDocked: boolean
+}
+
+export interface MarketsPriceAlert {
+  symbol: string
+  targetPrice: number
+  direction: 'above' | 'below'
+  price: number
+}
+
+export interface MarketsSnapshotResult {
+  quotes: Record<string, StockQuote>
+  portfolio: PortfolioSnapshot
+  alertsFired: MarketsPriceAlert[]
+  updatedAt: string
+}
+
+export interface SnapTradeConnectResult {
+  ok: boolean
+  connectedDirectly?: boolean
+  redirectUrl?: string
+  error?: string
 }
 
 export interface PromoteTaskInput {
@@ -400,6 +557,21 @@ export interface DashboardBridge {
   onThemeChanged: (listener: (theme: 'light' | 'dark') => void) => () => void
   promoteBrainItemToTask: (input: PromoteTaskInput) => Promise<boolean>
   onPromoteTask: (listener: (input: PromoteTaskInput) => void) => () => void
+  getMarketsWindowState: () => Promise<CompanionWindowState>
+  toggleMarkets: (open?: boolean) => Promise<CompanionWindowState>
+  setMarketsDocked: (docked: boolean) => Promise<CompanionWindowState>
+  setMarketsSide: (side: CompanionSide) => Promise<CompanionWindowState>
+  onMarketsWindowState: (listener: (state: CompanionWindowState) => void) => () => void
+  onMarketsUpdated: (listener: () => void) => () => void
+  setFocusTimerActive: (active: boolean) => Promise<void>
+  getMarketsStatus: () => Promise<MarketsStatus>
+  setMarketsConfig: (patch: MarketsConfigPatch) => Promise<MarketsStatus>
+  refreshMarketsData: (forcePortfolio?: boolean) => Promise<MarketsSnapshotResult>
+  searchStocks: (query: string) => Promise<StockSearchResult[]>
+  getStockChart: (symbol: string, range: ChartRange) => Promise<StockChartData>
+  connectRobinhoodSnapTrade: () => Promise<SnapTradeConnectResult>
+  disconnectRobinhoodSnapTrade: () => Promise<MarketsStatus>
+  openMarketExternal: (url: string) => Promise<boolean>
   minimize: () => void
   hide: () => void
   quit: () => void
